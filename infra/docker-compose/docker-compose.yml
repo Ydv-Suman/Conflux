@@ -112,6 +112,47 @@ services:
       workspace-service:
         condition: service_started
 
+  agent-database:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${AGENT_POSTGRES_PASSWORD:-agent123}
+      POSTGRES_DB: agentDB
+    ports:
+      - "5433:5432"
+    volumes:
+      - ${AGENT_POSTGRES_DATA_PATH:-/Users/sumanyadav/Desktop/Database/conflux_agent/pgdata}:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d agentDB"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  agent-service:
+    build:
+      context: ../../services/agent-service
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:${AGENT_POSTGRES_PASSWORD:-agent123}@agent-database:5432/agentDB
+      IDENTITY_GRPC_TARGET: identity-service:9090
+      INTERNAL_GRPC_TOKEN: ${INTERNAL_GRPC_TOKEN:-local-development-internal-token-123456}
+      WORKSPACE_API_URL: http://workspace-service:9000
+      COLLABORATION_API_URL: http://collaboration-service:8090
+      JWT_PUBLIC_KEY_PATH: /run/secrets/conflux/jwt-public.pem
+      JWT_ISSUER: ${JWT_ISSUER:-http://localhost:8080}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-conflux-api}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../../services/identity-service/secrets/jwt-public.pem:/run/secrets/conflux/jwt-public.pem:ro
+    depends_on:
+      agent-database:
+        condition: service_healthy
+      identity-service:
+        condition: service_started
+      workspace-service:
+        condition: service_started
+
 volumes:
   collaboration-data:
   collaboration-backups:
