@@ -16,6 +16,7 @@ class CreateTaskRequest(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     body: dict = Field(default_factory=dict)
     acceptance_criteria: str = ""
+    share_preview_id: uuid.UUID | None = None
 
 
 class CreateSpecificationRequest(BaseModel):

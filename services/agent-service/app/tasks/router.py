@@ -38,6 +38,13 @@ async def create_task(
 
     request.state.user_id = user.user_id
 
+    # If creating from a share preview, merge snapshot into spec body
+    spec_body = body.body
+    if body.share_preview_id:
+        from app.conversations.service import consume_preview
+        preview = await consume_preview(db, body.share_preview_id)
+        spec_body = {**spec_body, "shared_context": preview.content_snapshot}
+
     task = await service.create_task(
         db=db,
         team_id=body.team_id,
@@ -45,7 +52,7 @@ async def create_task(
         workstream_id=body.workstream_id,
         owner_id=user.user_id,
         title=body.title,
-        body=body.body,
+        body=spec_body,
         acceptance_criteria=body.acceptance_criteria,
     )
     spec = await service.get_current_specification(db, task.id)
