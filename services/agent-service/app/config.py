@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     sse_keepalive_seconds: int = 15
     sse_replay_batch_size: int = 128
 
+    # Share previews
+    share_preview_ttl_seconds: int = 600  # 10 minutes
+
     model_config = {"env_prefix": "", "case_sensitive": False}
 
 

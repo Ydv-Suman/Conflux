@@ -35,20 +35,20 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_allowed_origins,
     allow_methods=["GET", "POST", "DELETE", "PATCH"],
-    allow_headers=["Authorization", "Idempotency-Key", "Content-Type", "Accept", "Last-Event-ID"],
+    allow_headers=["Authorization", "Idempotency-Key", "Content-Type", "Accept", "Last-Event-ID", "If-Match"],
 )
 
-# --- Routers ---
-from app.tasks.router import router as tasks_router  # noqa: E402
-from app.runs.router import router as runs_router  # noqa: E402
-from app.runs.sse import router as sse_router  # noqa: E402
+from app.tasks.router import router as tasks_router
+from app.runs.router import router as runs_router
+from app.runs.sse import router as sse_router
+from app.assistants.router import router as assistants_router
+from app.conversations.router import router as conversations_router
 
 app.include_router(tasks_router)
 app.include_router(runs_router)
 app.include_router(sse_router)
-
-
-# --- Health ---
+app.include_router(assistants_router)
+app.include_router(conversations_router)
 
 
 @app.get("/health", tags=["Health"])
@@ -63,13 +63,12 @@ async def ready() -> dict[str, str]:
     return {"status": "ready", "service": "agent-service"}
 
 
-# --- Access preflight ---
 
-from app.auth.dependencies import get_current_user  # noqa: E402
-from app.auth.jwt import AuthenticatedUser  # noqa: E402
-from app.auth.grpc_client import verify_membership  # noqa: E402
-from fastapi import Depends, Query  # noqa: E402
-import uuid  # noqa: E402
+from app.auth.dependencies import get_current_user
+from app.auth.jwt import AuthenticatedUser
+from app.auth.grpc_client import verify_membership
+from fastapi import Depends, Query
+import uuid
 
 
 @app.get("/v1/access", tags=["Access"])

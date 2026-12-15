@@ -12,6 +12,8 @@ from app.tasks.models import Task, TaskSpecification, TaskComment, ControlLease 
 from app.runs.models import Run, RunEvent, InputManifest  # noqa: F401
 from app.budgets.models import BudgetReservation, BudgetUsage  # noqa: F401
 from app.shared.models import CommandReceipt  # noqa: F401
+from app.assistants.models import Assistant  # noqa: F401
+from app.conversations.models import Conversation, Message, SharePreview  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:
