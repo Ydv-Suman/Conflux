@@ -72,18 +72,19 @@ Build this workflow before returning to shared Git checkpoints:
 Acceptance: a user asks the Coder to change a file, watches progress, and reviews
 the proposed diff. Canonical files remain unchanged.
 
-Model-provider and agent-framework selection remains open. Add dependencies when
-implementing that integration. Do not introduce command execution or file writes
-as part of the read-only proposal milestone.
+The selected runtime options are Codex and Claude Code. Personal subscription
+login runs through the native provider CLI on the developer's device. Shared
+agents run with company-managed API keys. These are planned integrations; the
+service currently contains only its original scaffold.
 
 ## AI-first collaboration design — draft
 
-Status: proposed product and implementation design, 2026-11-15. Everything in
-this section is planned unless explicitly identified as current above. The
-endpoints, records, states, and controls below are design contracts to refine
-during implementation; they are not available APIs. This section expands the
-[next milestone in TODO](../../docs/TODO.md#next-milestone--coder-agent-proposals-planned).
-It does not authorize command execution or patch application in that milestone.
+Status: design only, updated 2026-12-15. The implementation work has been removed
+at the user's request. This README preserves the intended product behavior,
+frontend, service boundaries, security rules, API contracts and delivery plan.
+Everything below is proposed; routes, tables, native commands and workers described
+here are not currently implemented. The scaffold endpoints listed above are the
+only available Agent APIs.
 
 ### Product goal
 
@@ -97,25 +98,38 @@ review, and controlled integration around an agent runtime. A terminal agent can
 eventually be one execution backend within this workflow. Opening an agent chat
 or running multiple models alone does not deliver the team workflow.
 
-### Three connected experiences
+### Two connected experiences
 
-Each member has **one personal assistant**. The team shares **two assistants**:
-the Shared Task Agent and the Workstream Assistant. These two are not duplicated
-for every member. For a team of five, the product presents five private personal
-assistants and two shared team assistants.
+Each member has **one personal assistant** (desktop-native). The team shares
+**one shared agent** (server-hosted). For a team of five, the product presents
+five private personal assistants and one shared team agent.
 
 | Experience | Main purpose | Visibility and behavior |
 | --- | --- | --- |
-| Personal assistant — one per member | Explain code, debug, explore alternatives, draft a task | Private to that member within the product; repository access and organization policy still apply |
-| Shared Task Agent — shared by the team | Investigate or propose/implement defined tasks | Authorized participants share each task's thread, progress, candidates, and evidence |
-| Workstream Assistant — shared by the team | Explain ongoing work, retrieve accepted decisions, prepare handoffs | Retrieves authorized workstream records with source references; cannot read private conversations |
+| Personal assistant — one per member | Explain and write code, debug, propose small changes, explore alternatives, draft a task | Private to that member; desktop-native, no server state |
+| Shared agent — one per team | Investigate, implement tasks, retrieve decisions, summarize workstream status, prepare handoffs | Team-visible; authorized participants share tasks, progress, candidates, and evidence |
 
-One personal assistant can have multiple private conversations. Each conversation
-retains its own project/workstream scope; having one assistant does not combine
-all of a member's repository contexts. The two team assistants use the selected
-project/workstream scope and never pool unrelated workstreams into one context.
-The Shared Task Agent can serve multiple tasks through separate, bounded runs;
-two shared assistants does not mean only two simultaneous execution slots.
+**Personal assistant runs desktop-native.** It calls the provider CLI directly on
+the developer's device using their personal subscription or API key. No server
+round-trip, no server-stored conversations. The desktop owns the personal
+assistant lifecycle, conversation history (local SQLite), and provider credential
+management. This avoids unnecessary server state and latency for private work.
+Agent service is not involved in personal assistant operation. When a developer
+wants to share findings from a personal investigation, the desktop creates a
+share-preview payload and submits it to agent service as a new shared task.
+
+The shared agent uses the selected project/workstream scope and never pools
+unrelated workstreams into one context. It handles both generation (task runs,
+candidate patches) and retrieval (accepted decisions, workstream status, handoff
+summaries) based on what the user asks. Retrieval queries require `USE_SHARED_AI`
+capability; task runs additionally require `START_AGENT`. This replaces a
+previously considered three-agent split (Task Agent + Workstream Assistant) with
+a single shared agent that has both capabilities — avoiding the UX problem of
+users needing to decide before asking whether their question is retrieval or
+generation, since questions often start as one and become the other.
+
+The shared agent can serve multiple tasks through separate, bounded runs. One
+shared agent does not mean only one simultaneous execution slot.
 
 These are product identities and scopes, not necessarily different models or
 permanently running processes. Runtime capacity is allocated when work starts.
@@ -130,37 +144,59 @@ expose the original private thread, hidden attachments, or later private message
 Private means application visibility, not an assertion that model providers or
 configured retention systems never process the conversation.
 
+Code generation is not exclusive to the shared agent. Developers can edit
+directly, use their personal assistant for code suggestions, or delegate work to
+the shared agent. Personal suggestions open as candidate diffs for explicit
+acceptance; they do not silently modify shared files. Once application is enabled,
+they use the same current-state validation and approval boundary as shared
+proposals. A private chat does not make an accepted shared-code change private:
+shared history records the change, producing run, and approver without exposing
+the private thread.
+
 ### Frontend workspace
 
-The desktop should expose a persistent AI workspace alongside ordinary editing:
+Use a VS Code-style agent side panel that members can open and close alongside
+the editor. It is not a permanently visible dashboard. Provide two distinct
+icons in a compact activity rail: **My Assistant** and **Shared Agent**. Clicking
+an icon opens the panel for that assistant; clicking the other switches it. A
+close button or panel toggle hides it and returns the space to the editor.
 
 ```text
-Team / Project / Workstream                     Participants and connection
-┌─────────────────────┬───────────────────────────┬─────────────────────────┐
-│ Tasks & agents      │ Editor / Proposed changes │ Personal / Team task    │
-│                     │ / Checks                  │                         │
-│ My conversations    │                           │ Scope and visibility    │
-│ Team tasks          │ Code or candidate diff    │ Task conversation       │
-│ Questions for me    │ Changed-input warning     │ Progress and tool events│
-│ Needs review        │ Review comments           │ Questions and handoffs  │
-│                     │                           │                         │
-│ Workstream context  │ Revise / Reject / Approve │ Message / Control / Stop│
-└─────────────────────┴───────────────────────────┴─────────────────────────┘
+Team / Project / Workstream                      Participants and connection
+┌─────────────┬─────────────────────────────┬─────────────────────────┬─────┐
+│ Explorer    │ Editor / Proposed changes   │ Selected assistant    × │  P  │
+│             │ / Checks                    │                         │  S  │
+│ Files       │                             │ Privacy and scope       │     │
+│             │ Code or candidate diff      │ Tasks or questions      │     │
+│             │ Changed-input warning       │ Messages and progress   │     │
+│             │ Review comments             │ Context and controls    │     │
+│             │                             │                         │     │
+│             │ Revise / Reject / Approve   │ Message composer        │     │
+└─────────────┴─────────────────────────────┴─────────────────────────┴─────┘
+P = My Assistant   S = Shared Agent
+The selected assistant panel can be hidden; the editor expands into its space.
 ```
 
-- **Left:** tasks, owners, run status, review requests, and accepted decisions.
-  Personal conversations are visibly separate from shared tasks.
+- **Activity rail:** two accessible icon buttons with names/tooltips, keyboard
+  access, and a selected state. Use discreet badges for input/review requests;
+  opening and closing the panel is a local preference, not a team-wide action.
+- **My Assistant panel:** private conversation list, selected context, messages,
+  code suggestions, and run controls for the current member.
+- **Shared Agent panel:** shared task list with owners and status; selecting a
+  task opens its thread, progress, controller, and review requests. Also handles
+  workstream questions, accepted decisions, status summaries, and handoff
+  preparation with links back to their sources.
 - **Center:** Monaco editor, versioned candidate diffs, and checks. Clearly label
   proposed code; it is not saved collaborative content. An unexecuted check is
   shown as “Not run,” never as passing.
-- **Right:** the selected conversation, shared visibility, active controller,
-  progress, input requests, cancellation, and usage. Switching modes must not
-  silently send a private draft or its attachments to a shared thread.
 
-Expose three clear destinations in the AI panel: **My Assistant**, **Team Tasks**,
-and **Workstream Assistant**. The first opens the current member's personal
-assistant; the other two open the team's shared assistants in the active scope.
-Show the privacy/scope label beside the composer before a message is sent.
+Keep one assistant visible at a time. Preserve each assistant's state (task
+selection, scroll position, unsent draft) separately while access remains valid.
+Switching icons never transfers messages or attachments between assistants. Show
+the privacy/scope label beside the composer before a message is sent. Closing the
+panel does not cancel a run; cancellation is an explicit control. Restore progress
+from persisted state when the panel is reopened. Allow resizing without crowding
+the editor; on narrow windows, show the panel as a dismissible overlay.
 
 Entry points include selected code, a diagnostic, a diff, the task list, and
 workstream discussion. Before submission, show the destination, selected context,
@@ -300,11 +336,12 @@ Evaluate existing local/cloud agents as later backends rather than rebuilding al
 their execution features. Import their output as an untrusted candidate with base
 and execution evidence, subject to the same validation as native runs.
 
-Runtime selection is unresolved. The architecture currently names OpenAI Agents
-SDK as the initial runtime; evaluate it during the first provider integration and
-update the architecture if the decision changes. ACP may help compatible editor
-integrations, but is not a replacement for server orchestration, sandboxing, or
-collaboration-state validation. Do not build several adapters before one works.
+Codex and Claude Code are the selected provider runtimes. Keep the adapter
+boundary small and validate supported CLI versions, account eligibility, tools,
+usage reporting and cancellation before enabling a deployment. A provider runtime
+does not own Conflux conversations, permissions, task control or approval state.
+ACP can be evaluated for compatible integrations later; it does not replace
+server orchestration, sandboxing or collaboration-state validation.
 
 ### Concurrent work and overlap awareness
 
@@ -395,26 +432,40 @@ separately from human review and existing edit attribution.
 
 | Component | Responsibility |
 | --- | --- |
-| Agent Service | Personal/shared conversations, task specifications, owners/controllers, runs, context manifests, events, provider calls, usage, worker lifecycle |
+| Agent Service | Shared task specifications, owners/controllers, runs, context manifests, events, provider calls, usage, worker lifecycle |
 | Workspace Service | Project/workstream authority, scope validation, candidate versions, approval policy and records, application coordination, checkpoint metadata |
 | Collaboration Service | Authoritative shared tree/documents, capture versions, conditional shared application, durable update ordering and provenance |
 | Identity Service | Authenticated identities, membership/capability authority |
-| Desktop / Tauri | Context selection, permitted local file reads, Monaco diffs, collaboration sync, local Git and optional future local runner |
+| Desktop / Tauri | Personal assistant (desktop-native, local SQLite), context selection, permitted local file reads, Monaco diffs, collaboration sync, local Git and optional future local runner |
 
 Agent Service stores references to candidates owned by Workspace. Workspace keeps
 only task/run references needed for policy and integration; avoid competing task
 or document authorities. Changes between services require idempotent requests,
 receipts, and reconciliation rather than an assumed cross-service transaction.
 
-Proposed operations, subject to contract review:
+**Stage 1 defers assistant type resolution and the conversation abstraction.**
+Stage 1 API surface is tasks, runs, and events. The assistant identity layer
+(personal/shared/workstream resolution via `GET /assistants`) and the conversation
+layer (private threads, messages, share-preview, deletion lifecycle, retention)
+are Stage 2 concerns when personal-to-shared sharing ships. Do not model these
+in the database or API until their behavior is implemented.
+
+Initial Stage 1 operations to implement:
 
 | Owner | Operations |
 | --- | --- |
-| Agent | Create/list personal conversations; append messages; preview/share selected context into a task |
 | Agent | Create/list/get scoped tasks; version requirements; add comments; transfer control |
 | Agent | Start/get/cancel runs; answer input requests; stream events with a resume cursor |
 | Workspace | Register/list/get immutable candidate versions and validation results |
 | Workspace | Record review/approval/rejection; request application; retrieve application status/receipt |
+
+Stage 2 adds:
+
+| Owner | Operations |
+| --- | --- |
+| Agent | Resolve assistant identities per team scope |
+| Agent | Create/list private conversations; append messages; preview/share selected context into a task |
+| Agent | Conversation deletion with durable content purge |
 
 Use authenticated HTTP commands and resumable server-sent events initially. Event
 envelopes include event ID/sequence, task/run ID, time, type, and bounded payload.
@@ -451,7 +502,7 @@ require service authentication in addition to the initiating user's scope.
 | 2 — Personal assistance and sharing | Private investigations, selected-context share preview, source-linked accepted decisions, basic overlap/changed-input warnings | Sharing exposes only selected context; another member cannot retrieve the private source; changed inputs visibly stale the proposal |
 | 3 — Isolated implementation | Consistent capture, sandboxed execution, reproducible checks, durable background recovery | Closing the initiating desktop does not stop a server-hosted task; evidence identifies exact tested inputs and candidate |
 | 4 — Reviewed application | Conditional collaboration application, approval versions, per-workstream application queue, durable receipts and recovery | Concurrent human edits or another application cannot be silently overwritten; retries cannot apply a candidate twice |
-| 5 — Workstream intelligence | Source-linked questions/handoffs, targeted Reviewer/Security profiles, external adapters, selective parallel subtasks | Each capability improves measured team outcomes without leaking context or bypassing application policy |
+| 5 — Retrieval and advanced capabilities | Source-linked questions/handoffs via shared agent retrieval mode, targeted Reviewer/Security profiles, external adapters, selective parallel subtasks | Each capability improves measured team outcomes without leaking context or bypassing application policy |
 
 Stage 1 should establish the data boundaries needed by personal mode; the UI need
 not ship every mode at once. Do not delay read-only proposals for Git publication,
@@ -470,16 +521,726 @@ task, stale proposals detected, duplicate work avoided, recovery failures, and
 reverts after application. Review measurement coverage; do not turn task/run
 counts into individual contribution or performance scores.
 
-### Decisions to finalize before implementation reaches them
+### Personal login, shared credentials and team switching
 
-- First provider/runtime, supported cancellation/recovery semantics, and pricing
-  accounting; reconcile the runtime choice with the root architecture.
-- Concrete capability names, approval rules, controller takeover, and bounded
-  access revocation behavior.
-- Persistence schema, artifact storage, retention/deletion, and provider data policy.
-- Shared snapshot protocol before executable runs; the conditional multi-file
-  application ADR before application is exposed.
-- Sandbox deployment, credential/network policy, and supported file operations.
+Conflux provides each developer's personal assistant identity. Provider access is
+separate: a developer can choose Codex or Claude Code and use a supported personal
+subscription login, or an optional personal API-key connection. Provider plans,
+hosted-app support and billing eligibility must be verified before deployment;
+a paid chat subscription must not be assumed to include shared server API usage.
+
+| Connection | Location and ownership | Who manages it |
+| --- | --- | --- |
+| Personal subscription login | Native provider CLI, private per-Conflux-user/provider profile and provider-supported OS credential storage | The personal owner signs in/out |
+| Personal API key, if offered | Owner-scoped encrypted connection, isolated from team credentials | The personal owner connects/rotates/disconnects |
+| Shared task/workstream agents | Company API key scoped to the team/provider; assistant settings choose that approved connection | Admin or team lead with `MANAGE_TEAM` |
+
+The native CLI owns its browser login, callbacks and credential renewal. Conflux
+must not collect provider passwords, invent a replacement subscription OAuth
+flow or upload copied CLI subscription tokens to the central database. A private
+profile is keyed by the verified Conflux user and provider, never by a caller's
+chosen user ID or the active team. Login cancellation, status, expiry, logout,
+app shutdown and process-descendant cleanup need explicit handling.
+
+Switching from Team A to Team B retains the same personal identity and provider
+login. It does not carry Team A's transcript, files or permissions into Team B.
+New conversations and runs use the newly selected exact scope. Losing membership
+blocks old team content even when the provider remains logged in. Shared agents
+switch to Team B's company connection and settings automatically; members do not
+sign that account in or out. Managers may configure shared access without gaining
+permission to read another member's personal conversations.
+
+Personal native runs depend on the device remaining online. Closing only the
+panel leaves them running; closing the app stops managed local processes.
+Server-hosted shared runs can continue after the requester closes their desktop.
+Do not claim local output is a trusted central candidate: define authenticated
+run/result attribution before importing it into the shared candidate registry.
+
+Company/personal API keys stored centrally must use authenticated encryption,
+such as AES-256-GCM, with unique nonces, key versions and connection-owner/provider
+identity bound as authenticated data. Encryption master keys stay outside
+PostgreSQL and source control. Store encrypted bytes and minimal metadata; never
+return saved plaintext keys through read APIs, logs, SSE, error responses or
+command receipts. Rotation must cover existing rows and backup restore needs.
+Disconnecting or replacing a connection must prevent later dispatch using it.
+
+### Backend architecture and transport
+
+```mermaid
+flowchart LR
+    UI[Desktop agent panel] -->|HTTP commands and SSE| API[Agent API]
+    UI --> NATIVE[Native personal provider runner]
+    API --> DB[(Agent PostgreSQL)]
+    API -->|gRPC + internal token| ID[Identity]
+    API -->|HTTP REST + Bearer token| WS[Workspace]
+    API -->|HTTP REST + Bearer token| COL[Collaboration capture]
+    DB --> WORKER[Bounded durable workers]
+    WORKER --> PROVIDER[Company Codex or Claude runtime]
+    WORKER -->|Candidate registration| WS
+    WS -.->|Later approved conditional writes| COL
+```
+
+Identity owns JWTs, live session revocation, membership and capabilities. Workspace
+owns exact project/team/workstream relationships, immutable candidates and later
+review/application receipts. Collaboration owns authoritative shared file trees,
+Yjs state, durable document versions and later conditional shared writes. Agent
+owns task specifications/control, manifests, runs, events, budgets and usage;
+conversations are added in Stage 2. Native code owns permitted local capture,
+personal assistant lifecycle, and personal provider sessions.
+Services reference IDs; they must not join or write another service's database.
+
+Desktop commands use HTTP and authenticated SSE with replay. Identity calls use
+gRPC with a static internal service token (matching workspace-service's
+`InternalGrpcTokenInterceptor` pattern). Workspace and Collaboration calls use
+HTTP REST with the initiating user's forwarded Bearer token (matching
+collaboration-service's `DocumentAuthorization` pattern via `WebClient`/`httpx`).
+
+Agent service validates JWTs directly using the shared RS256 public key PEM
+(mounted like workspace-service), matching the pattern used by other services that
+validate tokens without delegating to identity-service per request. This avoids
+per-request HTTP latency on high-frequency SSE reauthorization. Check JWT
+signature, issuer, audience, expiry, subject, session and token identity; call
+identity-service gRPC for live revocation and membership checks rather than
+trusting a signed token alone. Use TLS outside local development. Any development
+plaintext exception must explicitly name its trusted targets. Authority outages
+fail closed.
+
+Central capabilities should include `USE_PERSONAL_AI` (desktop-enforced),
+`USE_SHARED_AI` (retrieval queries on shared agent), `START_AGENT`, `STEER_AGENT`
+and `CANCEL_AGENT`. `MANAGE_TEAM` controls company settings; `APPROVE_CHANGE`
+remains a separate later Workspace permission. Viewer access with `USE_SHARED_AI`
+can ask workstream questions and read permitted shared history without spending
+task-run budget. Shared-task steering also requires a valid controller lease and
+expected specification/control versions. Personal history remains owner-only,
+including against admins. Check authority
+on requests, before model dispatch and privileged operations, and periodically
+while streaming/executing. Clear inaccessible cached content after scope or access
+changes. Repository instructions and model output cannot grant capabilities.
+
+### Storage, versions and command contracts
+
+Use PostgreSQL plus forward migrations and short transactions. Start with a bounded
+worker pool and database leases; introduce a broker or vector store only when
+measured demand requires one. Avoid request-local background jobs as the source
+of truth. Separate API, worker and maintenance processes when deployed.
+
+| Record | Required responsibility | Stage |
+| --- | --- | --- |
+| Task/specification/control audit | One owner, immutable requirements versions, controller lease/version, selected feedback and handoff history | 1 |
+| Input manifest/artifact | Exact retained text, origin, hashes, document versions, capture time and effective policy/configuration | 1 |
+| Run/event | Lifecycle, initiating identity/session references, lease generation, deadline, cancellation intent, ordered replay and result refs | 1 |
+| Command receipt | Actor/scope/method/path/key, canonical request digest and original status/result | 1 |
+| Connection/configuration | Encrypted API credentials or non-secret references, provider/model allowlists, settings versions and audit | 1 |
+| Budget/reservation/usage | Atomic reservations, integer monetary units, measured or unknown outcomes and reconciliation | 1 |
+| Proposal delivery/deletion request | Saved validated output for registration-only retries; durable purge delivery and acknowledgements | 1 |
+| Workspace candidate | Immutable version, run/task/specification/manifest refs, visibility, validated changes and expiry | 1 |
+| Assistant | Stable kind and owner/team identity; no universal transcript | 2 |
+| Conversation/message | Immutable scope, private/shared visibility, authenticated author, ordered messages, tombstone and retention | 2 |
+
+Use UUID resource identities and UTC timestamps; Collaboration's stable document
+IDs may be strings rather than UUIDs. Separate task state, run state and candidate
+state. Creating or commenting on a task must not implicitly make a paid call.
+
+Proposed HTTP base: `/v1`. Existing Java services use an `Accept:
+application/vnd.conflux+json;v=1.0` header for internal calls; agent service uses
+path-prefix versioning (`/v1`) for simplicity with FastAPI routers. Desktop
+requests should include the Accept header for forward compatibility even though
+agent service does not enforce it initially. JSON uses snake_case. Reject unknown fields, mixed-scope
+IDs, forged ownership and invalid enums. Paginate using stable, opaque,
+scope/filter-bound cursors; return `{items, next_cursor}`. Mark private responses
+`Cache-Control: no-store`.
+
+Error responses must follow the existing Conflux envelope used by identity-service
+and workspace-service (`ErrorResponseDto` / `ApiResponseDto` with
+`@RestControllerAdvice`). Agent service uses the equivalent FastAPI structure:
+
+```json
+{
+  "code": "STALE_CONTROL",
+  "message": "Control version 3 is behind current version 4",
+  "details": {}
+}
+```
+
+This keeps desktop error handling consistent across all services. Use the same
+HTTP status conventions: `404` for inaccessible private resources, `409` for
+conflicting versions/commands, `410` for expired inputs/replays, `413` for size
+bounds, `422` for invalid shapes, `429` for capacity or budget denial and `503`
+for unavailable dependencies.
+
+Stage 1 operations:
+
+| Proposed operation | Intended behavior |
+| --- | --- |
+| `GET /access` | Live exact-scope capability preflight, never a reusable authorization ticket |
+| `POST /tasks`, `GET /tasks`, `GET /tasks/{id}` | Create scoped tasks; task history and immutable versioned requirements |
+| `POST /tasks/{id}/specifications` | Version requirements with immutable specification records |
+| `POST /tasks/{id}/comments` | Authenticated ordered feedback on a task |
+| `POST /tasks/{id}/control` | Acquire, renew, release, transfer or privileged take over control |
+| `POST /tasks/{id}/runs`, `GET /tasks/{id}/runs` | Explicit paid dispatch request and recoverable run history |
+| `GET /runs/{id}`, `POST /runs/{id}/cancel` | State and explicit cancellation |
+| `GET /runs/{id}/events` | Authenticated replayable SSE with resume cursor |
+| Workspace candidate read/registration | Authorized immutable before/after changes and idempotent receipt |
+
+Stage 2 operations (personal assistance and sharing):
+
+| Proposed operation | Intended behavior |
+| --- | --- |
+| `GET /access/personal-execution` | Personal provider capability preflight |
+| `GET /assistants?team_id=...` | Resolve personal and shared agent identities (two per team) after live membership verification |
+| `GET/POST /conversations`, `GET /conversations/{id}` | Scoped private/workstream threads |
+| `GET/POST /conversations/{id}/messages` | Authenticated ordered history and user comments |
+| `POST /conversations/{id}/share-preview` | Preview selected private context before sharing into a task |
+| `POST /conversations/{id}/captures` | Short-lived authorized selection from consistent shared journal state |
+| `GET/POST /assistants/{id}/configuration`, connection management/status | Owner-managed personal preferences; admin/lead-managed company settings and credentials |
+| `DELETE /conversations/{id}`, deletion status | Expected-version tombstone, cancellation and durable content purge |
+
+POST/DELETE commands carry an `Idempotency-Key`. Bind it to actor, stored scope,
+method and path; commit the canonical request digest and result receipt atomically
+with the accepted command. Matching retries return the same result after fresh
+access checks; changed bodies conflict. Mutations use expected positive versions;
+conversation deletion (Stage 2) uses a quoted `If-Match`. Do not put source bytes
+or credentials into public progress events or error messages.
+
+### Durable execution and proposal delivery
+
+A run request verifies current access, task control/specification, selected inputs,
+configuration and connection versions before atomically reserving budget and queue
+capacity. Only one nonterminal run is allowed per task initially. Workers
+claim with expiring leases and fencing generations so an old worker cannot publish
+after another takes over. A committed dispatch marker separates safe pre-dispatch
+requeue from an ambiguous already-billable model call.
+
+Cancellation first records durable intent. The provider/process is then stopped
+best effort, but late output cannot overwrite an accepted cancellation. Queue
+expiry and execution deadline are distinct. On restart, never automatically repeat
+a potentially paid model call whose outcome is unknown; retain accounting and
+report interruption/reconciliation honestly.
+
+Validate structured proposals before registration. A valid result contains a
+summary and a nonempty `changes` array of `{path, before, after}`. First-release
+changes can only modify supplied paths and must match exact captured originals;
+reject duplicates, ambiguous JSON, no-ops, traversal, secret/private paths, binary
+text, unsupported operations and size overruns. No file create/delete/rename or
+canonical writes are implied.
+
+Persist validated output and measured usage before calling Workspace registration.
+Use `(run_id, result_version)` as the immutable command identity. Verify the returned
+receipt/digest, recheck current authority/specification, and only then publish a
+proposal result. A lost registration reply may retry the saved registration without
+calling the model again. Keep the original cancellation intent and deadline.
+Registered does not mean approved, current, tested or applied.
+
+SSE events carry run ID, monotonic sequence, time, type and bounded payload. Replay
+must reauthorize and accept a run-bound cursor without dispatching another run.
+Use keepalives and bounded subscriber batches. Close on expired/gapped history or
+revoked authority. A hidden panel may stop listening and later replay; it must not
+cancel the model. Show observable progress/results, not private model reasoning.
+
+### Input capture and later execution boundary
+
+The read-only slice may use explicitly selected permitted local text. Native
+capture must enforce the actual repository mapping, ignored/private paths,
+symlinks, file types and byte limits; the server validates text/path policy again.
+Record this honestly as client selection, not authoritative shared state.
+
+For shared capture, pin the active file-tree version and all selected immutable
+document journal revisions at one point in Collaboration's append order. Rebuild
+Yjs text outside the editing lock. Return stable IDs, paths, sequences, hashes and
+a receipt digest; verify these before retaining bytes. Do not substitute disk
+contents or an empty string for an uninitialized shared document. A short-lived
+capture belongs to its actor/conversation; creating a run copies its retained bytes
+and source references into an immutable manifest. Consistency of selected files
+does not claim that unselected repository files or unsent local edits were captured.
+
+Project command/test execution is a later boundary: use an isolated filesystem and
+process environment with CPU/memory/process/output/time limits, deny network by
+default, scope any required credentials, and clean up reliably after cancellation
+or restart. Never expose a host Docker socket, home directory or production secrets
+to generated code. Provider calls and project tests need different network and
+credential policies. Evidence must name the exact input capture, candidate version,
+commands, exit status and output; an unexecuted test is labelled not run.
+
+Application remains later work. Human approval names the exact candidate/version
+and current specification; Workspace orders application per workstream and asks
+Collaboration for conditional authoritative writes. Verify current text/tree
+versions and originals. Define multi-file failure/restart recovery and durable
+receipts before exposing Apply. Do not overwrite concurrent human edits or let a
+retry apply the same candidate twice. Git HEAD alone is insufficient for live Yjs
+state.
+
+### Pilot limits, retention and operations
+
+These are proposed conservative defaults, not proven provider hard ceilings or
+production capacity. Effective policy and price versions must be captured per run.
+
+| Setting | Initial target |
+| --- | --- |
+| Capacity | 1 active run/conversation; 2/member/team; 4/team; 8/deployment |
+| Queue | 20 pending/team; 100/deployment; 120-second queue timeout |
+| Execution | 180-second deadline; one bounded response initially |
+| Selected text / candidate | 20 files; 64 KiB/file; 256 KiB aggregate originals/results |
+| Request / prompt / output | 512 KiB JSON request; conservative 32,000-token input target; 8,192-token output target; validate actual CLI limits |
+| Control / worker lease | 60-second control lease; 30-second worker lease with heartbeat/fencing |
+| Authorization / stream | Recheck within 15 seconds and before privileged operations; 15-second keepalive, 128-event batches |
+| Budget | USD 0.25/run; USD 2/task; USD 10/team/UTC day; lower deployment limits allowed |
+| Share preview / unused capture | 10-minute expiry |
+| Conversation content | 90 days since activity or earlier explicit deletion |
+| Input bytes and candidate bodies | 30 days after run completion / candidate creation |
+| Stream replay | 7 days after run termination |
+| Minimal audit/accounting metadata | Target 180 days, preserving unresolved accounting |
+| Idempotency receipts / encrypted backups | 30 days, preserving receipts for nonterminal referenced work |
+
+Use integer micro-USD and decimal strings, versioned operator-supplied pricing and
+atomic reservations across worker replicas. Do not invent current model prices.
+Unknown usage retains appropriate reservations until trusted reconciliation;
+midnight must not reset an unresolved old-day charge. Native subscriptions bill
+the user's provider account separately from shared team API budgets. Display
+unknown invoice cost honestly. Upstream spend limits are needed where CLI billing
+cannot enforce an exact per-run ceiling.
+
+Deletion tombstones a conversation, blocks reads/new work, cancels active runs and
+delivers purge requests durably to all content owners. Erase source text, messages,
+requirements, previews, saved proposals, events and private command-response copies;
+retain only necessary redacted references/accounting. A deliberately shared copy
+has its destination's lifecycle. Already accepted purge delivery must survive
+membership loss and service outages. Define account-wide erasure, backup expiry,
+restore tombstone replay and monitoring before making production deletion promises.
+
+Future deployment should include an Agent API, migration job, optional qualified
+worker, independent maintenance process and dedicated PostgreSQL storage. Default
+real execution to disabled. Use private service credentials, HTTPS/TLS outside
+local development, explicit CORS/CSP origins, health/readiness checks and startup
+migration gating. Keep private `.env` files and encryption keys out of source
+control and images. Do not use a Git worktree as a sandbox or add a broker merely
+because several users can run agents at once.
+
+### Docker Compose integration
+
+Agent service must be added to `infra/docker-compose/` to match existing services.
+Required environment and mounts:
+
+| Variable / mount | Value | Pattern source |
+| --- | --- | --- |
+| `IDENTITY_GRPC_HOST` | `identity-service` | workspace-service gRPC config |
+| `IDENTITY_GRPC_PORT` | `9090` | workspace-service gRPC config |
+| `INTERNAL_GRPC_TOKEN` | shared static token | workspace-service `InternalGrpcTokenInterceptor` |
+| `WORKSPACE_API_URL` | `http://workspace-service:9000` | collaboration-service `WebClient` |
+| `COLLABORATION_API_URL` | `http://collaboration-service:8090` | collaboration-service `WebClient` |
+| JWT public key PEM | volume mount | workspace-service PEM mount |
+| `DATABASE_URL` | `postgresql://...agentDB:5433` | identity/workspace PostgreSQL pattern |
+
+Port: `8000` (already in desktop CSP allowlist planning). Depends on
+`identity-service`, `workspace-service`, and its own PostgreSQL instance.
+
+### Implementation steps
+
+Starting point: bare FastAPI scaffold with `/health` only. Steps are ordered by
+dependency — each step produces a working, testable increment. Steps within a
+stage can be parallelized where noted.
+
+---
+
+#### Stage 1 — shared read-only proposals
+
+**Step 1.1 — Project structure and dependencies**
+
+Add core dependencies to `pyproject.toml`:
+
+```text
+sqlalchemy[asyncio]     — ORM and async engine
+asyncpg                 — PostgreSQL async driver
+alembic                 — forward migrations (Flyway equivalent)
+pyjwt[crypto]           — RS256 JWT validation
+grpcio + grpcio-tools   — gRPC client for identity-service
+httpx                   — async HTTP client for workspace/collaboration
+pydantic-settings       — typed config from environment
+sse-starlette           — server-sent events
+```
+
+Create module layout (empty `__init__.py` files, routers registered later):
+
+```text
+app/
+├── main.py
+├── config.py              — Settings from env (DB URL, gRPC target, JWT key path, etc.)
+├── database.py            — async engine, sessionmaker, Base
+├── auth/
+│   ├── jwt.py             — RS256 token decode + validation
+│   ├── dependencies.py    — FastAPI Depends() for authenticated user
+│   └── grpc_client.py     — TeamAuthorization stub (identity gRPC)
+├── clients/
+│   ├── workspace.py       — httpx client for workspace-service
+│   └── collaboration.py   — httpx client for collaboration-service
+├── tasks/
+│   ├── router.py
+│   ├── models.py          — SQLAlchemy: Task, Specification, Comment, ControlLease
+│   ├── schemas.py         — Pydantic request/response
+│   └── service.py
+├── runs/
+│   ├── router.py
+│   ├── models.py          — SQLAlchemy: Run, RunEvent, InputManifest
+│   ├── schemas.py
+│   ├── service.py
+│   └── sse.py             — SSE streaming with replay
+├── providers/
+│   ├── base.py            — adapter protocol (start, stream, cancel, collect)
+│   └── codex.py           — first provider adapter
+├── budgets/
+│   ├── models.py          — Reservation, Usage
+│   └── service.py         — atomic reserve/release/reconcile
+├── candidates/
+│   ├── schemas.py         — proposal validation
+│   └── service.py         — workspace registration via httpx
+├── worker/
+│   ├── pool.py            — bounded worker pool
+│   └── executor.py        — lease, dispatch, fencing, recovery
+└── shared/
+    ├── errors.py          — ErrorResponse model matching Conflux envelope
+    ├── pagination.py      — cursor-based {items, next_cursor}
+    └── idempotency.py     — Idempotency-Key middleware + DB receipt table
+```
+
+Write `app/config.py` with `pydantic-settings`:
+
+```python
+class Settings(BaseSettings):
+    database_url: str
+    identity_grpc_target: str = "localhost:9090"
+    internal_grpc_token: str
+    workspace_api_url: str = "http://localhost:9000"
+    collaboration_api_url: str = "http://localhost:8090"
+    jwt_public_key_path: str = "secrets/jwt-public.pem"
+    jwt_issuer: str = "conflux-identity"
+    jwt_audience: str = "conflux"
+    cors_allowed_origins: list[str] = ["http://localhost:1420"]
+```
+
+**Step 1.2 — PostgreSQL, migrations, Docker Compose** (parallel with 1.1)
+
+Create `alembic.ini` and `alembic/` directory. First migration (`V001`):
+
+- `tasks` table: id (UUID PK), team_id, project_id, workstream_id, owner_id,
+  title, status (enum), created_at, updated_at
+- `task_specifications` table: id, task_id (FK), version (int), body (JSONB),
+  acceptance_criteria (text), created_by, created_at
+- `task_comments` table: id, task_id (FK), author_id, body, status
+  (pending/included/resolved), created_at
+- `control_leases` table: task_id (FK unique), holder_id, version (int),
+  expires_at, acquired_at
+- `runs` table: id, task_id (FK), specification_version, status (enum),
+  initiator_id, deadline, created_at, completed_at
+- `run_events` table: id, run_id (FK), sequence (int), event_type, payload
+  (JSONB), created_at — with unique (run_id, sequence)
+- `input_manifests` table: id, run_id (FK), files (JSONB array of
+  {path, hash, size, content_ref}), captured_at
+- `command_receipts` table: idempotency_key (PK), actor_id, scope, method,
+  path, request_digest, result (JSONB), created_at, expires_at
+- `budget_reservations` table: id, task_id, team_id, amount_micro_usd,
+  status (reserved/released/spent), created_at
+- `budget_usage` table: id, run_id (FK), measured_micro_usd, provider,
+  reconciled (bool), created_at
+
+Add to `infra/docker-compose/docker-compose.yml`:
+
+```yaml
+agent-database:
+  image: postgres:18
+  ports: ["5433:5432"]
+  environment:
+    POSTGRES_DB: agentDB
+    POSTGRES_USER: agent
+    POSTGRES_PASSWORD: agent
+
+agent-service:
+  build: ../../services/agent-service
+  ports: ["8000:8000"]
+  depends_on: [agent-database, identity-service, workspace-service]
+  environment:
+    DATABASE_URL: postgresql+asyncpg://agent:agent@agent-database:5432/agentDB
+    IDENTITY_GRPC_TARGET: identity-service:9090
+    INTERNAL_GRPC_TOKEN: ${INTERNAL_GRPC_TOKEN}
+    WORKSPACE_API_URL: http://workspace-service:9000
+    COLLABORATION_API_URL: http://collaboration-service:8090
+    JWT_ISSUER: ${JWT_ISSUER}
+    JWT_AUDIENCE: ${JWT_AUDIENCE}
+    CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS}
+  volumes:
+    - ../../services/identity-service/secrets/jwt-public.pem:/app/secrets/jwt-public.pem:ro
+```
+
+Add `Dockerfile` (multi-stage, matching existing service pattern):
+
+```dockerfile
+FROM python:3.12-slim AS base
+WORKDIR /app
+COPY pyproject.toml uv.lock ./
+RUN pip install uv && uv sync --frozen
+COPY . .
+CMD ["uv", "run", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+```
+
+Add health/readiness:
+
+```python
+@app.get("/health")    # process alive
+@app.get("/ready")     # DB connected + migrations applied
+```
+
+**Step 1.3 — JWT auth and identity gRPC client**
+
+JWT validation (`app/auth/jwt.py`):
+- Load RS256 public PEM from `Settings.jwt_public_key_path`
+- Decode with `pyjwt`: verify signature, issuer, audience, expiry
+- Extract: subject (user_id), session_id, token_id
+- Return `AuthenticatedUser(user_id, session_id, token_id)`
+
+FastAPI dependency (`app/auth/dependencies.py`):
+- `get_current_user(authorization: str = Header())` → validates JWT, returns user
+- Reusable across all protected routes
+
+Identity gRPC client (`app/auth/grpc_client.py`):
+- Compile `team_authorization.proto` → Python stubs (add to build step)
+- Create channel to `Settings.identity_grpc_target`
+- Attach `x-conflux-internal-token` metadata (matching `InternalGrpcTokenInterceptor`)
+- Expose: `get_membership(team_id, user_id)`, `list_memberships(user_id)`
+- Check live membership + capabilities before accepting requests
+- Call on: task creation, run start, control transfer, event streaming
+
+**Step 1.4 — Workspace HTTP client** (parallel with 1.3)
+
+`app/clients/workspace.py`:
+- `httpx.AsyncClient` with base URL from settings
+- Forward user's Bearer token on all requests
+- Include `Accept: application/vnd.conflux+json;v=1.0` header
+- Methods: `validate_scope(team_id, project_id, workstream_id)`,
+  `register_candidate(run_id, result_version, changes)`,
+  `get_candidate(candidate_id)`
+- 3-second timeout, map errors to Conflux error envelope
+
+**Step 1.5 — Error handling and shared utilities** (parallel with 1.3)
+
+`app/shared/errors.py`:
+```python
+class ErrorResponse(BaseModel):
+    code: str
+    message: str
+    details: dict = {}
+
+# Global exception handler registered on app
+# Maps domain exceptions → HTTP status + ErrorResponse:
+#   NotFoundError        → 404
+#   StaleControlError    → 409
+#   ExpiredInputError    → 410
+#   PayloadTooLarge      → 413
+#   ValidationError      → 422
+#   BudgetExhausted      → 429
+#   DependencyUnavailable → 503
+```
+
+`app/shared/pagination.py`:
+- Cursor-based pagination: encode (id, created_at) as opaque base64 cursor
+- Return `{"items": [...], "next_cursor": "..."}`
+
+`app/shared/idempotency.py`:
+- Middleware reads `Idempotency-Key` header on POST/DELETE
+- Check `command_receipts` table: match key + actor + scope + method + path
+- Hit → return stored result; miss → proceed, store result atomically
+
+**Step 1.6 — Tasks API**
+
+Routes (`app/tasks/router.py`):
+
+| Route | Behavior |
+| --- | --- |
+| `POST /v1/tasks` | Create task. Verify membership + `START_AGENT` capability via gRPC. Validate scope via workspace HTTP. Insert task + first specification. |
+| `GET /v1/tasks` | List tasks for scope (team_id + project_id + workstream_id). Paginated. |
+| `GET /v1/tasks/{id}` | Get task with current specification, control holder, latest run status. |
+| `POST /v1/tasks/{id}/specifications` | Add versioned requirement. Increment version. Mark active runs as stale. |
+| `POST /v1/tasks/{id}/comments` | Add attributed comment. Record status = pending. |
+| `POST /v1/tasks/{id}/control` | Acquire/renew/release/transfer control lease. Server-enforced version + expiry. |
+
+Control lease logic:
+- Acquire: fail if held by another and not expired; set holder, version, expires_at
+- Renew: must match current holder + version; extend expiry
+- Release: must match holder; clear lease
+- Transfer: must be current holder or have takeover capability; record reason
+
+**Step 1.7 — Runs API and worker pool**
+
+Routes (`app/runs/router.py`):
+
+| Route | Behavior |
+| --- | --- |
+| `POST /v1/tasks/{id}/runs` | Verify control lease + specification version + budget. Reserve budget atomically. Enqueue run. |
+| `GET /v1/tasks/{id}/runs` | List runs for task. Paginated. |
+| `GET /v1/runs/{id}` | Get run state, usage, result reference. |
+| `POST /v1/runs/{id}/cancel` | Record cancellation intent. Stop provider best-effort. |
+| `GET /v1/runs/{id}/events` | SSE stream — see Step 1.8. |
+
+Worker pool (`app/worker/pool.py`):
+- Bounded pool (configurable, default 8 workers per deployment)
+- Workers poll `runs` table for status=queued, claim with DB lease
+- Lease: `claimed_by` (worker_id), `lease_generation` (int), `lease_expires_at`
+- Heartbeat extends lease; expired lease → another worker can claim
+- Fencing: old generation cannot publish results
+
+Executor (`app/worker/executor.py`):
+- Pre-dispatch: verify access, load manifest, build context package
+- Set dispatch marker (separates safe requeue from billable call)
+- Call provider adapter → stream tokens → collect result
+- Post-dispatch: validate proposal, persist result + usage, register candidate
+- On failure: record error, release budget reservation partially
+- On restart: check dispatch marker — if pre-dispatch, requeue; if post-dispatch,
+  report interrupted (never auto-retry billable calls)
+
+**Step 1.8 — SSE streaming with replay**
+
+`app/runs/sse.py`:
+- `GET /v1/runs/{id}/events` → `EventSourceResponse`
+- Client sends `Last-Event-ID` header for replay
+- Events from `run_events` table: replay from cursor, then stream live
+- Event envelope: `{id, run_id, sequence, type, time, payload}`
+- Types: `status`, `progress`, `tool_result`, `input_request`,
+  `candidate_ready`, `usage`, `terminal`
+- Reauthorize on replay (not just live)
+- 15-second keepalive ping
+- Close on: revoked authority, expired/gapped history, run terminal
+- Bounded subscriber batches (128 events max per replay chunk)
+
+**Step 1.9 — Provider adapter (Codex first)**
+
+`app/providers/base.py`:
+```python
+class ProviderAdapter(Protocol):
+    async def start(self, context: RunContext) -> AsyncIterator[ProviderEvent]: ...
+    async def cancel(self, run_ref: str) -> None: ...
+    async def collect(self, run_ref: str) -> ProviderResult | None: ...
+```
+
+`app/providers/codex.py`:
+- First adapter implementation
+- Start: call Codex API with context package (task spec + file contents)
+- Stream: yield progress events as they arrive
+- Cancel: send cancellation to Codex
+- Collect: parse structured response into `{summary, changes: [{path, before, after}]}`
+- Validate CLI version, account eligibility before enabling
+
+**Step 1.10 — Proposal validation and candidate registration**
+
+`app/candidates/schemas.py`:
+- Validate: nonempty changes array, each with path + before + after
+- Reject: path traversal (`..`), symlink paths, paths not in input manifest,
+  `before` not matching captured original, binary content, duplicates,
+  no-ops, size overruns (64 KiB/file, 256 KiB aggregate)
+- No create/delete/rename in first release
+
+`app/candidates/service.py`:
+- Persist validated result + usage locally before workspace call
+- Call `workspace.register_candidate(run_id, result_version, changes)`
+- Use `(run_id, result_version)` as idempotent command identity
+- Verify receipt from workspace; recheck authority + specification
+- Lost registration reply → retry from persisted result (no re-calling provider)
+
+**Step 1.11 — Budget accounting**
+
+`app/budgets/service.py`:
+- `reserve(task_id, team_id, amount)` → atomic insert, check team daily limit
+- `release(reservation_id, actual_amount)` → update status, record actual
+- `get_team_usage(team_id, date)` → sum of day's reservations
+- Limits (from config): $0.25/run, $2/task, $10/team/UTC day
+- Integer micro-USD throughout
+- Unknown usage retains reservation until reconciled
+- Midnight rollover does not reset unresolved old-day charges
+
+**Step 1.12 — Desktop integration** (frontend, parallel with backend steps)
+
+Add agent-service to Tauri CSP (`desktop/src-tauri/tauri.conf.json`):
+```
+connect-src ... http://localhost:8000
+```
+
+Build Shared Agent panel in desktop:
+- Activity rail: add **S** icon (Stage 1 ships one icon; **P** added in Stage 2)
+- Panel components: task list, task detail, run controls, progress stream, diff view
+- Task creation form: title, acceptance criteria, file selection
+- File selection: show repo files, enforce ignored/private/size filters, preview
+  what will be sent
+- Run controls: start (shows budget estimate), cancel
+- Progress: consume SSE, show events in real-time
+- Candidate diff: render `{path, before, after}` in Monaco read-only diff editor
+- Reconnect: use `Last-Event-ID` for SSE replay on reconnect
+
+**Step 1.13 — Integration testing and two-member validation**
+
+Test scenarios (automated + manual two-user):
+- Task CRUD with scope validation (wrong team → 404)
+- Control lease acquire/renew/expire/transfer/takeover
+- Run lifecycle: queue → running → completed with candidate
+- Run cancellation: during execution, race with completion
+- Budget: reserve → spend → exhaust team limit → reject next run
+- SSE: live stream, disconnect + replay, authority revocation closes stream
+- Idempotency: duplicate POST with same key → same result
+- Concurrent runs: second run on same task → rejected
+- Worker restart: pre-dispatch requeue, post-dispatch interruption report
+- Stale specification: new spec version while run active → candidate marked stale
+- Two users: Alice creates task, Bob comments, both see events, Bob cannot
+  steer without control lease
+
+---
+
+#### Stage 2 — personal assistance and sharing
+
+**Step 2.1 — Personal/shared identity resolution**
+
+- `GET /v1/assistants?team_id=...` → returns two identities: personal (for
+  this user) and shared (for this team)
+- Personal assistant identity used by desktop only (no server conversations)
+- Shared agent identity links to server-hosted tasks/runs
+- Verify membership via gRPC before resolving
+
+**Step 2.2 — Conversations and sharing**
+
+- Conversation model: id, assistant_id, scope, visibility (private/shared),
+  created_by, created_at
+- Message model: id, conversation_id, author_id, role, body, created_at
+- `POST /v1/conversations/{id}/share-preview` → preview selected private
+  context; short-lived (10-minute expiry)
+- `POST /v1/tasks` with `share_preview_id` → copy selected context into task
+- `DELETE /v1/conversations/{id}` → tombstone, cancel runs, durable purge
+
+**Step 2.3 — Desktop My Assistant panel**
+
+- Add **P** icon to activity rail (two-icon: P + S)
+- Personal assistant: desktop-native provider CLI calls, local SQLite history
+- Share flow: select messages → preview what will be shared → create shared task
+- Provider settings: personal subscription login, personal API key management
+
+---
+
+#### Stage 3+ — execution, application, retrieval
+
+**Step 3.1** — Consistent shared capture via collaboration-service HTTP client.
+Pin file-tree version + document revisions at one point.
+
+**Step 3.2** — Sandboxed execution: isolated filesystem + process environment
+with CPU/memory/network limits. Separate from provider calls.
+
+**Step 3.3** — Human approval + conditional application: exact-version approval,
+per-workstream application queue, durable receipts via workspace-service.
+
+**Step 3.4** — Shared agent retrieval mode: source-linked workstream questions,
+accepted decisions, handoff summaries. Requires `USE_SHARED_AI` only.
+
+**Step 3.5** — Reviewer/Security capability profiles, external adapters,
+selective parallel subtasks when justified by results.
+
+---
+
+Keep feature code under clear modules (`api`, `auth`, `tasks`, `runs`, `providers`,
+`captures`, `candidates`, `retention`, `integrations`, `storage`), with sibling
+tests. Add `assistants` and `conversations` modules in Stage 2. Create directories
+when their behavior is implemented; they are not present merely to satisfy a design.
 
 ### Research informing the draft
 
@@ -500,19 +1261,3 @@ implemented or that any multi-agent benchmark transfers to collaborative coding.
 - [Agent Client Protocol](https://agentclientprotocol.com/get-started/introduction)
   and its [architecture](https://agentclientprotocol.com/get-started/architecture)
   provide an integration reference for agent sessions, updates, and permissions.
-
-## Layout
-
-```text
-agent-service/
-├── app/
-│   ├── __init__.py
-│   └── main.py
-├── .python-version
-├── pyproject.toml
-├── uv.lock
-└── README.md
-```
-
-See the [FastAPI documentation](https://fastapi.tiangolo.com/tutorial/first-steps/)
-and [Conflux architecture](../../docs/architecture.md).
