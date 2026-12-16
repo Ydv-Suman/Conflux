@@ -9,6 +9,7 @@ from app.auth.jwt import AuthenticatedUser
 from app.database import get_db
 from app.runs import service
 from app.runs.schemas import CreateRunRequest, RunEventResponse, RunResponse
+from app.shared.errors import PermissionDeniedError
 from app.shared.pagination import CursorPage
 from app.tasks.service import get_task
 
@@ -34,6 +35,7 @@ async def create_run(
         initiator_id=user.user_id,
         specification_version=body.specification_version,
         files=body.files,
+        prompt=body.prompt,
     )
     return RunResponse.model_validate(run)
 
@@ -96,3 +98,17 @@ async def get_events_rest(
     await verify_membership(task.team_id, user.user_id)
     events = await service.get_events(db, run_id, after_sequence, limit)
     return [RunEventResponse.model_validate(e) for e in events]
+
+
+@router.delete("/v1/runs/{run_id}", status_code=204)
+async def delete_run(
+    run_id: uuid.UUID,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    run = await service.get_run(db, run_id)
+    task = await get_task(db, run.task_id)
+    membership = await verify_membership(task.team_id, user.user_id)
+    if membership.role not in ("ADMIN", "TEAM_LEAD"):
+        raise PermissionDeniedError("Only admins and team leads can delete run history")
+    await service.delete_run(db, run_id)

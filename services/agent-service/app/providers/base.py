@@ -10,6 +10,11 @@ class RunContext:
     specification_body: dict
     acceptance_criteria: str
     files: list[dict]  # [{path, content, hash}]
+    provider: str = "openai"
+    api_key: str = field(default="", repr=False)
+    model: str | None = None
+    messages: list[dict] = field(default_factory=list)
+    timeout_seconds: float = 180
 
 
 @dataclass(frozen=True)

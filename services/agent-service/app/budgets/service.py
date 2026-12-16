@@ -4,9 +4,41 @@ from datetime import date, datetime, timezone
 from sqlalchemy import select, func, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.assistants.models import Assistant, AssistantType
 from app.budgets.models import BudgetReservation, BudgetUsage, ReservationStatus
 from app.config import get_settings
 from app.shared.errors import BudgetExhaustedError
+
+
+async def _get_team_budget_limits(
+    db: AsyncSession, team_id: uuid.UUID,
+) -> dict[str, int]:
+    """Read per-team budget limits from shared assistant config, fall back to global defaults."""
+    settings = get_settings()
+    defaults = {
+        "per_run": settings.budget_per_run_micro_usd,
+        "per_task": settings.budget_per_task_micro_usd,
+        "per_team_day": settings.budget_per_team_day_micro_usd,
+    }
+    result = await db.execute(
+        select(Assistant.configuration).where(
+            and_(
+                Assistant.team_id == team_id,
+                Assistant.type == AssistantType.SHARED,
+            )
+        )
+    )
+    config = result.scalar_one_or_none()
+    if not config:
+        return defaults
+    budgets = config.get("budgets")
+    if not isinstance(budgets, dict):
+        return defaults
+    return {
+        "per_run": budgets.get("per_run_micro_usd", defaults["per_run"]),
+        "per_task": budgets.get("per_task_micro_usd", defaults["per_task"]),
+        "per_team_day": budgets.get("per_team_day_micro_usd", defaults["per_team_day"]),
+    }
 
 
 async def get_team_daily_usage(
@@ -54,23 +86,23 @@ async def reserve(
     amount_micro_usd: int,
 ) -> BudgetReservation:
     """Atomically reserve budget. Raises BudgetExhaustedError if limits exceeded."""
-    settings = get_settings()
+    limits = await _get_team_budget_limits(db, team_id)
 
     team_usage = await get_team_daily_usage(db, team_id)
-    if team_usage + amount_micro_usd > settings.budget_per_team_day_micro_usd:
+    if team_usage + amount_micro_usd > limits["per_team_day"]:
         raise BudgetExhaustedError(
-            f"Team daily budget would exceed ${settings.budget_per_team_day_micro_usd / 1_000_000:.2f}"
+            f"Team daily budget would exceed ${limits['per_team_day'] / 1_000_000:.2f}"
         )
 
     task_usage = await get_task_usage(db, task_id)
-    if task_usage + amount_micro_usd > settings.budget_per_task_micro_usd:
+    if task_usage + amount_micro_usd > limits["per_task"]:
         raise BudgetExhaustedError(
-            f"Task budget would exceed ${settings.budget_per_task_micro_usd / 1_000_000:.2f}"
+            f"Task budget would exceed ${limits['per_task'] / 1_000_000:.2f}"
         )
 
-    if amount_micro_usd > settings.budget_per_run_micro_usd:
+    if amount_micro_usd > limits["per_run"]:
         raise BudgetExhaustedError(
-            f"Run budget would exceed ${settings.budget_per_run_micro_usd / 1_000_000:.2f}"
+            f"Run budget would exceed ${limits['per_run'] / 1_000_000:.2f}"
         )
 
     reservation = BudgetReservation(

@@ -51,7 +51,7 @@ async def get_configuration(
     assistant = await service.get_assistant(db, assistant_id)
     await verify_membership(assistant.team_id, user.user_id)
     _check_config_access(assistant, user)
-    return assistant.configuration
+    return service.safe_configuration(assistant)
 
 
 @router.post("/v1/assistants/{assistant_id}/configuration", response_model=AssistantResponse)
@@ -62,13 +62,52 @@ async def update_configuration(
     db: AsyncSession = Depends(get_db),
 ):
     assistant = await service.get_assistant(db, assistant_id)
-    await verify_membership(assistant.team_id, user.user_id)
-    _check_config_access(assistant, user)
+    membership = await verify_membership(assistant.team_id, user.user_id)
+    _check_config_write(assistant, user, membership)
     updated = await service.update_configuration(db, assistant_id, body.configuration)
     return AssistantResponse.model_validate(updated)
 
 
+@router.get("/v1/assistants/{assistant_id}/key")
+async def get_assistant_key(
+    assistant_id: uuid.UUID,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return the decrypted API key for CLI session use. Any team member can fetch."""
+    assistant = await service.get_assistant(db, assistant_id)
+    await verify_membership(assistant.team_id, user.user_id)
+    _check_config_access(assistant, user)
+    encrypted = assistant.configuration.get("api_key_encrypted")
+    if not encrypted:
+        return {"key": None}
+    from app.shared.credentials import decrypt
+    return {"key": decrypt(encrypted)}
+
+
+@router.delete("/v1/assistants/{assistant_id}", status_code=204)
+async def delete_assistant(
+    assistant_id: uuid.UUID,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    assistant = await service.get_assistant(db, assistant_id)
+    membership = await verify_membership(assistant.team_id, user.user_id)
+    _check_config_write(assistant, user, membership)
+    await service.delete_assistant(db, assistant_id)
+
+
 def _check_config_access(assistant, user: AuthenticatedUser):
-    """Personal config: owner only. Shared config: any member (admin check deferred)."""
+    """Read access: personal → owner only, shared → any team member."""
     if assistant.type == AssistantType.PERSONAL and assistant.user_id != user.user_id:
         raise PermissionDeniedError("Not found")
+
+
+def _check_config_write(assistant, user: AuthenticatedUser, membership):
+    """Write access: personal → owner only, shared → admin/lead only."""
+    if assistant.type == AssistantType.PERSONAL:
+        if assistant.user_id != user.user_id:
+            raise PermissionDeniedError("Not found")
+    elif assistant.type == AssistantType.SHARED:
+        if membership.role not in ("ADMIN", "TEAM_LEAD"):
+            raise PermissionDeniedError("Only admins and team leads can configure the shared agent")

@@ -297,6 +297,27 @@ html[data-theme="dark"] .theme-sun { display: none; }
 html[data-theme="dark"] .theme-moon { display: block; }
 html[data-theme="dark"] #theme-toggle { color: #fff; }
 
+/* Agent panel dark theme */
+html[data-theme="dark"] .agent-panel { border-color: #353a41 !important; background: #17191c !important; color: #e7e9ec; }
+html[data-theme="dark"] .agent-panel h4,
+html[data-theme="dark"] .agent-panel strong { color: #f1f3f5 !important; }
+html[data-theme="dark"] .agent-panel [class*="text-[#6d716b]"] { color: #adb2ba !important; }
+html[data-theme="dark"] .agent-panel [class*="text-[#1d211e]"] { color: #eef0f3 !important; }
+html[data-theme="dark"] .agent-panel [class*="border-[#d8d6ce]"],
+html[data-theme="dark"] .agent-panel [class*="border-[#c7c5bd]"] { border-color: #3a3f46 !important; }
+html[data-theme="dark"] .agent-panel [class*="bg-[#efede6]"] { background: #17191c !important; }
+html[data-theme="dark"] .agent-panel [class*="bg-white"] { background: #1d2024 !important; }
+html[data-theme="dark"] .agent-panel [class*="bg-[#f0eee7]"] { background: #292d32 !important; }
+html[data-theme="dark"] .agent-panel [class*="bg-[#e8e6df]"] { background: #292d32 !important; }
+html[data-theme="dark"] .agent-panel select,
+html[data-theme="dark"] .agent-panel input { border-color: #4a5059 !important; background: #262a2f !important; color: #eef0f3 !important; }
+html[data-theme="dark"] .agent-panel select:focus,
+html[data-theme="dark"] .agent-panel input:focus { border-color: #6d7a8a !important; }
+html[data-theme="dark"] .agent-panel [class*="hover:border-[#6d716b]"]:hover { border-color: #6d7a8a !important; }
+html[data-theme="dark"] .agent-panel [class*="hover:text-red-600"]:hover { color: #f87171 !important; }
+html[data-theme="dark"] .agent-panel [class*="bg-[#1d211e]"] { background: #e7e9ec !important; color: #17191c !important; }
+html[data-theme="dark"] .agent-panel [class*="hover:bg-[#e8e6df]"]:hover { background: #30343a !important; }
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

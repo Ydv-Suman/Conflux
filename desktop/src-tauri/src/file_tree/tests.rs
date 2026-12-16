@@ -43,6 +43,24 @@ impl Drop for Fixture {
     }
 }
 #[test]
+fn agent_context_captures_worktree_text_and_excludes_private_and_binary_files() {
+    let fixture = Fixture::new();
+    fs::create_dir(fixture.0.join("src")).unwrap();
+    fs::write(fixture.0.join(".gitignore"), "ignored.txt\n").unwrap();
+    fs::write(fixture.0.join("src/main.rs"), "current unsaved-to-git text").unwrap();
+    fs::write(fixture.0.join(".env.local"), "SECRET=value").unwrap();
+    fs::write(fixture.0.join("ignored.txt"), "private").unwrap();
+    fs::write(fixture.0.join("binary.dat"), [0, 1, 2]).unwrap();
+    fs::write(fixture.0.join("invalid.dat"), [255, 254]).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("src/main.rs", fixture.0.join("link.rs")).unwrap();
+    let files = agent_context::capture(&fixture.0).unwrap();
+    let paths: Vec<_> = files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, vec![".gitignore", "src/main.rs"]);
+    assert_eq!(files[1].content, "current unsaved-to-git text");
+}
+
+#[test]
 fn scan_honors_ignores_private_paths_and_empty_directories() {
     let fixture = Fixture::new();
     fs::write(fixture.0.join(".gitignore"), "ignored/\n*.log\n").unwrap();

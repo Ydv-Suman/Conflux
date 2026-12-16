@@ -34,7 +34,8 @@ class Task(Base):
     workstream_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     owner_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     title: Mapped[str] = mapped_column(String(500), nullable=False)
-    status: Mapped[TaskStatus] = mapped_column(Enum(TaskStatus), nullable=False, default=TaskStatus.OPEN)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[TaskStatus] = mapped_column(Enum(TaskStatus, values_callable=lambda cls: [member.value for member in cls]), nullable=False, default=TaskStatus.OPEN)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -73,7 +74,7 @@ class TaskComment(Base):
     author_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[CommentStatus] = mapped_column(
-        Enum(CommentStatus), nullable=False, default=CommentStatus.PENDING
+        Enum(CommentStatus, values_callable=lambda cls: [member.value for member in cls]), nullable=False, default=CommentStatus.PENDING
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

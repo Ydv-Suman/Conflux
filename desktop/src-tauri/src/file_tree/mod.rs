@@ -1,5 +1,6 @@
 //! Filesystem boundary for shared tree synchronization.
 mod apply;
+mod agent_context;
 mod paths;
 mod scan;
 
@@ -158,4 +159,15 @@ pub fn file_tree_content(
         return Err(format!("{path}: binary files cannot be shared."));
     }
     Ok(content)
+}
+
+#[tauri::command]
+pub async fn agent_repository_context(
+    root: String,
+    state: State<'_, RepositoryState>,
+) -> Result<Vec<agent_context::ContextFile>, String> {
+    let root = check_root(&root, &state)?;
+    tauri::async_runtime::spawn_blocking(move || agent_context::capture(&root))
+        .await
+        .map_err(|e| e.to_string())?
 }

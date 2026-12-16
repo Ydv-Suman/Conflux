@@ -8,12 +8,14 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select, and_, update
+from sqlalchemy import select, and_, update, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.budgets.service import record_usage, release as budget_release
 from app.config import get_settings
 from app.database import async_session
+from app.assistants.models import Assistant, AssistantType
+from app.shared.credentials import decrypt
 from app.providers.base import RunContext
 from app.providers import codex as codex_provider
 from app.runs.models import InputManifest, Run, RunEvent, RunStatus
@@ -73,12 +75,40 @@ async def _build_context(db: AsyncSession, run: Run) -> RunContext:
     )
     manifest = manifest_result.scalar_one()
 
+    assistant_result = await db.execute(select(Assistant).where(
+        Assistant.team_id == task.team_id, Assistant.type == AssistantType.SHARED,
+    ))
+    assistant = assistant_result.scalar_one_or_none()
+    if assistant is None or not assistant.configuration.get("provider"):
+        raise RuntimeError("Configure the shared agent before starting a task.")
+    config = assistant.configuration
+    encrypted_key = config.get("api_key_encrypted")
+    if not encrypted_key:
+        raise RuntimeError("The shared agent needs a team API key. Ask an admin or lead to configure it.")
+    try:
+        api_key = decrypt(encrypted_key)
+    except Exception:
+        raise RuntimeError("The shared API key could not be loaded. Ask an admin to re-save it.") from None
+
+    # Conversation history is scoped to this task, never a user's last CLI session.
+    history_result = await db.execute(
+        select(RunEvent).join(Run, Run.id == RunEvent.run_id).where(
+            Run.task_id == task.id, Run.deleted_at.is_(None),
+            RunEvent.event_type.in_(["user_message", "assistant_message"]),
+        ).order_by(RunEvent.created_at.desc(), RunEvent.sequence.desc()).limit(40)
+    )
+    messages = [{"role": "user" if event.event_type == "user_message" else "assistant",
+                 "content": str(event.payload.get("text", ""))[:16000]}
+                for event in reversed(history_result.scalars().all())]
     return RunContext(
         run_id=run.id,
         task_title=task.title,
         specification_body=spec.body,
         acceptance_criteria=spec.acceptance_criteria,
         files=manifest.files,
+        provider=config["provider"], api_key=api_key, model=config.get("model"),
+        messages=messages,
+        timeout_seconds=max(1, (run.deadline - datetime.now(timezone.utc)).total_seconds()),
     )
 
 
@@ -122,10 +152,19 @@ async def _renew_lease(db: AsyncSession, run_id: uuid.UUID, worker_id: str, gene
 async def execute_run(run: Run, worker_id: str) -> None:
     """Execute a claimed run end-to-end."""
     generation = run.lease_generation
-    seq = 1  # seq 0 is the initial "queued" event
+    run_id = run.id
+    seq = 2  # queued + user message
 
     async with async_session() as db:
         try:
+            # Claiming uses a separate session that has already closed. Load the
+            # current row into this session before refreshing or modifying it.
+            run = await db.get(Run, run_id)
+            if (run is None or run.claimed_by != worker_id
+                    or run.lease_generation != generation or run.status != RunStatus.RUNNING):
+                return
+            sequence_result = await db.execute(select(func.coalesce(func.max(RunEvent.sequence), -1)).where(RunEvent.run_id == run_id))
+            seq = sequence_result.scalar_one() + 1
             # Check for cancellation before dispatch
             if run.cancellation_intent:
                 run.status = RunStatus.CANCELLED
@@ -149,40 +188,29 @@ async def execute_run(run: Run, worker_id: str) -> None:
             async for event in codex_provider.start(context):
                 if not await _check_fencing(db, run.id, worker_id, generation):
                     logger.warning("Lost lease for run %s", run.id)
+                    await codex_provider.cancel(str(run.id))
                     return
 
                 # Check cancellation
                 await db.refresh(run)
                 if run.cancellation_intent:
                     await codex_provider.cancel(str(run.id))
-                    seq = await _append_event(db, run.id, seq, "status", {"status": "cancelled"})
+                    seq = await _append_event(db, run.id, seq, "terminal", {"final_status": "cancelled"})
                     run.status = RunStatus.CANCELLED
                     run.completed_at = datetime.now(timezone.utc)
                     await db.commit()
                     return
 
-                seq = await _append_event(db, run.id, seq, event.event_type, event.payload)
+                if event.event_type != "heartbeat":
+                    seq = await _append_event(db, run.id, seq, event.event_type, event.payload)
                 await db.commit()
 
                 # Renew lease periodically
                 await _renew_lease(db, run.id, worker_id, generation)
 
-            # Collect result
-            result = await codex_provider.collect(str(run.id))
-
-            if result and result.changes:
-                seq = await _append_event(
-                    db, run.id, seq, "candidate_ready",
-                    {"summary": result.summary, "change_count": len(result.changes)},
-                )
-                await record_usage(db, run.id, result.usage_micro_usd, result.provider)
-                run.status = RunStatus.COMPLETED
-            else:
-                seq = await _append_event(
-                    db, run.id, seq, "status",
-                    {"status": "completed", "message": "No changes proposed"},
-                )
-                run.status = RunStatus.COMPLETED
+            # Provider responses are persisted as assistant_message events.
+            # A successful CLI turn is a response, not a fabricated code proposal.
+            run.status = RunStatus.COMPLETED
 
             run.completed_at = datetime.now(timezone.utc)
             await db.merge(run)
@@ -192,17 +220,20 @@ async def execute_run(run: Run, worker_id: str) -> None:
             await db.commit()
 
         except Exception as exc:
-            logger.exception("Run %s failed: %s", run.id, exc)
+            logger.exception("Run %s failed: %s", run_id, exc)
+            await db.rollback()
             async with async_session() as err_db:
-                err_run = await err_db.get(Run, run.id)
-                if err_run and err_run.claimed_by == worker_id:
-                    err_run.status = RunStatus.FAILED
+                err_run = await err_db.get(Run, run_id)
+                if err_run and err_run.claimed_by == worker_id and err_run.lease_generation == generation:
+                    err_run.status = RunStatus.TIMED_OUT if isinstance(exc, TimeoutError) else RunStatus.FAILED
                     err_run.completed_at = datetime.now(timezone.utc)
                     fail_event = RunEvent(
-                        run_id=run.id,
+                        run_id=run_id,
                         sequence=seq,
                         event_type="terminal",
-                        payload={"final_status": "failed", "error": str(exc)},
+                        payload={"final_status": err_run.status.value, "error": str(exc) or "Agent turn timed out."},
                     )
                     err_db.add(fail_event)
                     await err_db.commit()
+        finally:
+            await codex_provider.cancel(str(run_id))
