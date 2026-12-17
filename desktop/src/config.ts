@@ -1,15 +1,9 @@
-export const API_URL = (
-  import.meta.env.VITE_IDENTITY_API_URL ?? 'http://localhost:8080'
+// All desktop HTTP and WebSocket traffic uses the same public gateway.
+export const GATEWAY_API_URL = (
+  import.meta.env.VITE_GATEWAY_API_URL ?? 'http://localhost:9090'
 ).replace(/\/$/, '');
-export const WORKSPACE_API_URL = (
-  import.meta.env.VITE_WORKSPACE_API_URL ?? 'http://localhost:9000'
-).replace(/\/$/, '');
-export const COLLABORATION_WS_URL = (
-  import.meta.env.VITE_COLLABORATION_WS_URL ?? 'ws://localhost:8090'
-).replace(/\/$/, '');
-export const AGENT_API_URL = (
-  import.meta.env.VITE_AGENT_API_URL ?? 'http://localhost:8001'
-).replace(/\/$/, '');
-export const OAUTH_PATH = (
-  import.meta.env.VITE_OAUTH_PATH ?? '/oauth2/authorization'
-);
+export const API_URL = GATEWAY_API_URL;
+export const WORKSPACE_API_URL = `${GATEWAY_API_URL}/workspace`;
+export const COLLABORATION_WS_URL = `${GATEWAY_API_URL.replace(/^http/, 'ws')}/collaboration`;
+export const AGENT_API_URL = `${GATEWAY_API_URL}/agent`;
+export const OAUTH_PATH = '/oauth2/authorization';

@@ -1,0 +1,10 @@
+target/
+validator/node_modules/
+secrets/
+.conflux/
+.env
+.env.*
+.idea/
+*.iml
+*.log
+.DS_Store
