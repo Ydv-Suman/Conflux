@@ -7,16 +7,21 @@ import '@xterm/xterm/css/xterm.css';
 
 let idCounter = 0;
 
-export function AgentTerminal({ command, args, cwd, env, isolateAuth = false, onExit, onError }: {
+export function AgentTerminal({ command, args, cwd, env, isolateAuth = false, active = true, onExit, onError }: {
   command: string;
   args?: string[];
   cwd?: string;
   env?: Record<string, string>;
   isolateAuth?: boolean;
+  active?: boolean;
   onExit?: () => void;
   onError?: (message: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const terminalRef = useRef<Terminal | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
   const onExitRef = useRef(onExit);
   onExitRef.current = onExit;
   const onErrorRef = useRef(onError);
@@ -60,6 +65,8 @@ export function AgentTerminal({ command, args, cwd, env, isolateAuth = false, on
     term.loadAddon(fit);
     term.open(el);
     fit.fit();
+    terminalRef.current = term;
+    fitRef.current = fit;
 
     let disposed = false;
     let spawned = false;
@@ -88,7 +95,7 @@ export function AgentTerminal({ command, args, cwd, env, isolateAuth = false, on
         spawned = true;
         fit.fit();
         await invoke('terminal_resize', { id, cols: term.cols, rows: term.rows }).catch(() => {});
-        term.focus();
+        if (activeRef.current) term.focus();
       } catch (error) {
         if (disposed) return;
         const message = error instanceof Error ? error.message : String(error);
@@ -116,9 +123,20 @@ export function AgentTerminal({ command, args, cwd, env, isolateAuth = false, on
       unlistenOutput?.();
       unlistenExit?.();
       term.dispose();
+      terminalRef.current = null;
+      fitRef.current = null;
       void invoke('terminal_kill', { id }).catch(() => {});
     };
   }, [command, argsKey, cwd, isolateAuth]);
+
+  useEffect(() => {
+    if (!active) return;
+    const frame = requestAnimationFrame(() => {
+      fitRef.current?.fit();
+      terminalRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active]);
 
   return <div ref={containerRef} className="w-full h-full min-h-[200px]" />;
 }

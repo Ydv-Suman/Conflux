@@ -44,6 +44,7 @@ import {
   type TeamInvitation
 } from '../features/teams/api';
 import { AgentPanel } from '../features/agent/AgentPanel';
+import { AgentTerminal } from '../features/agent/AgentTerminal';
 import { ChatPanel } from '../features/chat/ChatPanel';
 import { useChatSocket } from '../features/chat/useChatSocket';
 import type { ChatMessage } from '../features/chat/api';
@@ -97,6 +98,19 @@ export function Workspace() {
     loading, notice, setNotice, load } = useWorkspaceSelection(canLeaveWorkspace, onOpenShared);
   const [agentOpen, setAgentOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [terminalOpen, setTerminalOpen] = useState(false);
+  const [terminalStarted, setTerminalStarted] = useState(false);
+  useEffect(() => {
+    const toggleTerminal = (event: KeyboardEvent) => {
+      if (!event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.code !== 'Backquote') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setTerminalStarted(true);
+      setTerminalOpen(open => !open);
+    };
+    window.addEventListener('keydown', toggleTerminal, true);
+    return () => window.removeEventListener('keydown', toggleTerminal, true);
+  }, []);
   const [urgentNotices, setUrgentNotices] = useState<ChatMessage[]>([]);
   const [chatFocusMessageId, setChatFocusMessageId] = useState<string | null>(null);
   const seenUrgentMessages = useRef(new Set<string>());
@@ -393,11 +407,18 @@ export function Workspace() {
 
     <section className={`editor-stage m-1 min-h-[calc(100dvh-.5rem)] rounded-2xl border border-[#d8d6ce] bg-[#f8f7f2] ${activeWorkstream ? 'overflow-hidden' : 'px-4 py-8 sm:px-8 lg:px-12 lg:py-10'}`} style={{ marginRight: (agentOpen ? agentWidth + 10 : 0) + (chatOpen && activeWorkstream ? chatWidth + 10 : 0) || undefined }}>
 
-      <div className={activeWorkstream ? 'h-[calc(100dvh-.5rem)] w-full' : 'mx-auto w-full max-w-[1400px]'}>
-        <div className={activeWorkstream ? 'h-full' : ''} id="team-workspace">{!activeWorkstream && versionNotice}{workspaceContent}</div>
-        {!activeWorkstream && <div className="mt-4">
-          <NoticeView notice={notice} />
-        </div>}
+      <div className="flex h-[calc(100dvh-.5rem)] min-h-0 flex-col">
+        <div className={`min-h-0 flex-1 ${activeWorkstream ? 'w-full' : 'mx-auto w-full max-w-[1400px] overflow-y-auto'}`}>
+          <div className={activeWorkstream ? 'h-full' : ''} id="team-workspace">{!activeWorkstream && versionNotice}{workspaceContent}</div>
+          {!activeWorkstream && <div className="mt-4"><NoticeView notice={notice} /></div>}
+        </div>
+        {terminalStarted && <section className={`${terminalOpen ? 'flex' : 'hidden'} min-h-0 flex-col border-t border-[#d8d6ce] bg-[#1a1b1e]`} style={{ height: 260 }} aria-label="Terminal">
+          <div className="flex h-9 shrink-0 items-center justify-between border-b border-[#34373b] px-3 text-xs text-[#e0e0e0]">
+            <span className="font-semibold">Terminal</span>
+            <button type="button" className="rounded px-2 py-1 text-[#a3a6ad] hover:bg-[#34373b] hover:text-white" aria-label="Hide terminal" onClick={() => setTerminalOpen(false)}>×</button>
+          </div>
+          <div className="min-h-0 flex-1 px-2 py-1"><AgentTerminal command="__conflux_default_shell__" cwd={repository?.path} active={terminalOpen} /></div>
+        </section>}
       </div>
 
     </section>

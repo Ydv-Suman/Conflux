@@ -105,7 +105,13 @@ pub async fn terminal_spawn(
         })
         .map_err(|e| e.to_string())?;
 
-    let mut cmd = CommandBuilder::new(&command);
+    let shell = command == "__conflux_default_shell__";
+    let executable = if shell { default_shell() } else { command.clone() };
+    let mut cmd = CommandBuilder::new(&executable);
+    #[cfg(unix)]
+    if shell {
+        cmd.arg("-l");
+    }
     let isolated = isolate_auth.unwrap_or(false);
     if isolated {
         for name in ["OPENAI_API_KEY", "CODEX_API_KEY", "CODEX_HOME", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDECODE", "GOOGLE_API_KEY", "GEMINI_API_KEY"] {
@@ -186,6 +192,21 @@ pub async fn terminal_spawn(
     });
 
     Ok(())
+}
+
+fn default_shell() -> String {
+    #[cfg(target_os = "windows")]
+    {
+        std::env::var("COMSPEC").unwrap_or_else(|_| "cmd.exe".to_string())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string())
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::env::var("SHELL").unwrap_or_else(|_| "/bin/bash".to_string())
+    }
 }
 
 #[tauri::command]
