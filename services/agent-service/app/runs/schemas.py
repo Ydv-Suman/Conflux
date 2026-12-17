@@ -8,10 +8,11 @@ from app.runs.models import RunStatus
 
 class CreateRunRequest(BaseModel):
     specification_version: int
+    prompt: str | None = Field(default=None, min_length=1, max_length=16000)
     files: list[dict] = Field(
         min_length=1,
-        max_length=20,
-        description="Array of {path, content, hash} from client-selected files",
+        max_length=5000,
+        description="Repository snapshot of {path, content, hash} from the connected worktree",
     )
 
 

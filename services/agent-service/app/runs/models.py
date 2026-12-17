@@ -25,7 +25,7 @@ class Run(Base):
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     task_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("tasks.id"), nullable=False)
     specification_version: Mapped[int] = mapped_column(Integer, nullable=False)
-    status: Mapped[RunStatus] = mapped_column(Enum(RunStatus), nullable=False, default=RunStatus.QUEUED)
+    status: Mapped[RunStatus] = mapped_column(Enum(RunStatus, values_callable=lambda cls: [member.value for member in cls]), nullable=False, default=RunStatus.QUEUED)
     initiator_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     deadline: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     cancellation_intent: Mapped[bool] = mapped_column(default=False)
@@ -39,6 +39,7 @@ class Run(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (

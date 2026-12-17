@@ -132,6 +132,8 @@ services:
     build:
       context: ../../services/agent-service
     environment:
+      AGENT_CREDENTIAL_KEYS: ${AGENT_CREDENTIAL_KEYS:-{}}
+      AGENT_CREDENTIAL_ACTIVE_KEY: ${AGENT_CREDENTIAL_ACTIVE_KEY:-}
       DATABASE_URL: postgresql+asyncpg://postgres:${AGENT_POSTGRES_PASSWORD:-agent123}@agent-database:5432/agentDB
       IDENTITY_GRPC_TARGET: identity-service:9090
       INTERNAL_GRPC_TOKEN: ${INTERNAL_GRPC_TOKEN:-local-development-internal-token-123456}

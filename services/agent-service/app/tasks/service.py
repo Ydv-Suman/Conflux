@@ -51,11 +51,30 @@ async def create_task(
 
 
 async def get_task(db: AsyncSession, task_id: uuid.UUID) -> Task:
-    result = await db.execute(select(Task).where(Task.id == task_id))
+    result = await db.execute(select(Task).where(Task.id == task_id, Task.deleted_at.is_(None)))
     task = result.scalar_one_or_none()
     if task is None:
         raise NotFoundError(f"Task {task_id} not found")
     return task
+
+
+async def delete_task(db: AsyncSession, task_id: uuid.UUID) -> None:
+    from app.runs.models import Run, RunStatus
+
+    result = await db.execute(
+        select(Task).where(Task.id == task_id, Task.deleted_at.is_(None)).with_for_update()
+    )
+    task = result.scalar_one_or_none()
+    if task is None:
+        raise NotFoundError("Task not found")
+    active = await db.execute(select(Run.id).where(
+        Run.task_id == task_id,
+        Run.status.in_([RunStatus.QUEUED, RunStatus.RUNNING, RunStatus.WAITING_FOR_INPUT]),
+    ).limit(1))
+    if active.scalar_one_or_none() is not None:
+        raise StaleControlError("Cancel the active run before deleting this task")
+    task.deleted_at = datetime.now(timezone.utc)
+    await db.commit()
 
 
 async def list_tasks(
@@ -73,6 +92,7 @@ async def list_tasks(
                 Task.team_id == team_id,
                 Task.project_id == project_id,
                 Task.workstream_id == workstream_id,
+                Task.deleted_at.is_(None),
             )
         )
         .order_by(Task.created_at.desc(), Task.id)

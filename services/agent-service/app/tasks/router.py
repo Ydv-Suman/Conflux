@@ -2,6 +2,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
 from app.auth.dependencies import get_current_user
 from app.auth.grpc_client import verify_membership
@@ -23,6 +24,42 @@ from app.tasks.schemas import (
 )
 
 router = APIRouter(prefix="/v1/tasks", tags=["Tasks"])
+
+
+@router.get("/{task_id}/messages")
+async def task_messages(
+    task_id: uuid.UUID,
+    through_run_id: uuid.UUID = Query(),
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.runs.models import Run, RunEvent
+    from app.runs.schemas import RunEventResponse
+    from app.shared.errors import NotFoundError
+
+    task = await service.get_task(db, task_id)
+    await verify_membership(task.team_id, user.user_id)
+    anchor = await db.get(Run, through_run_id)
+    if anchor is None or anchor.task_id != task_id or anchor.deleted_at is not None:
+        raise NotFoundError("Run not found")
+    result = await db.execute(select(RunEvent).join(Run, Run.id == RunEvent.run_id).where(
+        Run.task_id == task_id, Run.deleted_at.is_(None), Run.created_at <= anchor.created_at,
+        RunEvent.event_type.in_(["user_message", "assistant_message"]),
+    ).order_by(RunEvent.created_at.desc(), RunEvent.sequence.desc()).limit(40))
+    return [RunEventResponse.model_validate(event) for event in reversed(result.scalars().all())]
+
+
+@router.delete("/{task_id}", status_code=204)
+async def delete_task(
+    task_id: uuid.UUID,
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    task = await service.get_task(db, task_id)
+    membership = await verify_membership(task.team_id, user.user_id)
+    if membership.role not in ("ADMIN", "TEAM_LEAD"):
+        raise PermissionDeniedError("Only admins and team leads can delete tasks")
+    await service.delete_task(db, task_id)
 
 
 @router.post("", status_code=201, response_model=TaskResponse)

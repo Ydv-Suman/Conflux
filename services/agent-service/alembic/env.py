@@ -1,11 +1,15 @@
 import asyncio
+import os
 from logging.config import fileConfig
 
 from alembic import context
+from dotenv import load_dotenv
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from app.database import Base
+
+load_dotenv()
 
 # Import all models so Base.metadata has them
 from app.tasks.models import Task, TaskSpecification, TaskComment, ControlLease  # noqa: F401
@@ -18,6 +22,10 @@ from app.conversations.models import Conversation, Message, SharePreview  # noqa
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
+
+db_url = os.environ.get("DATABASE_URL")
+if db_url:
+    config.set_main_option("sqlalchemy.url", db_url)
 
 target_metadata = Base.metadata
 

@@ -23,7 +23,7 @@ class BudgetReservation(Base):
     team_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
     amount_micro_usd: Mapped[int] = mapped_column(Integer, nullable=False)
     status: Mapped[ReservationStatus] = mapped_column(
-        Enum(ReservationStatus), nullable=False, default=ReservationStatus.RESERVED
+        Enum(ReservationStatus, values_callable=lambda cls: [member.value for member in cls]), nullable=False, default=ReservationStatus.RESERVED
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_serializer
 
 
 class AssistantResponse(BaseModel):
@@ -16,6 +16,10 @@ class AssistantResponse(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+    @field_serializer("configuration")
+    def public_configuration(self, value: dict) -> dict:
+        return {key: item for key, item in value.items() if key not in ("api_key", "api_key_encrypted")}
 
 
 class UpdateConfigurationRequest(BaseModel):

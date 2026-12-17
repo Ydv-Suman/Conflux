@@ -43,6 +43,8 @@ import {
   updateTeamMemberRole,
   type TeamInvitation
 } from '../features/teams/api';
+import { AgentPanel } from '../features/agent/AgentPanel';
+import { TeamPresenceIndicator } from '../features/teams/TeamPresenceIndicator';
 import { ActivityRail } from './ActivityRail';
 import { WorkspaceDialogs } from './WorkspaceDialogs';
 import { useWorkspaceRepository } from './useWorkspaceRepository';
@@ -90,6 +92,20 @@ export function Workspace() {
   const { projects, setProjects, teams, setTeams, project, projectTeams, team, identityTeam,
     members, setMembers, capabilities, workstreams, setWorkstreams, activeWorkstream, setActiveWorkstream,
     loading, notice, setNotice, load } = useWorkspaceSelection(canLeaveWorkspace, onOpenShared);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [agentWidth, setAgentWidth] = useState(() => {
+    const saved = Number(localStorage.getItem('agentPanelWidth'));
+    return saved >= 300 && saved <= 600 ? saved : 360;
+  });
+  const resizeAgent = (event: React.PointerEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    const resize = (moveEvent: PointerEvent) => {
+      const width = Math.min(600, Math.max(300, window.innerWidth - moveEvent.clientX - 4));
+      setAgentWidth(width); localStorage.setItem('agentPanelWidth', String(width));
+    };
+    const stop = () => { document.removeEventListener('pointermove', resize); document.removeEventListener('pointerup', stop); };
+    document.addEventListener('pointermove', resize); document.addEventListener('pointerup', stop);
+  };
   const [leavingSession, setLeavingSession] = useState(false);
   const { presence, retry: retryPresence } = useTeamPresence(leavingSession ? undefined : identityTeam?.teamId);
   const { repository, setRepository, openFile, setOpenFile, repositoryLoading, repositoryError, setRepositoryError,
@@ -220,7 +236,7 @@ export function Workspace() {
   const versionNotice = (versions.status.pending > 0 || versions.status.message) && <div className="px-4 py-2 text-sm" role="status">{versions.status.message || `${versions.status.pending} version${versions.status.pending === 1 ? '' : 's'} pending synchronization.`} <button className="underline" type="button" onClick={() => versions.queue?.retry()}>Retry versions</button></div>;
   const workspaceContent = loading ? <p className="p-7" role="status">Loading team workspace…</p> : activeWorkstream && project ? <div className="flex h-full flex-col">
 
-    {versionNotice}<div className="min-h-0 flex-1">{openFile && repository && !repositoryError && openFile.documentId && isRepositoryReady(activeWorkstream) ? <EditorWorkspace collaboration={collaboration.api} versions={versions.queue} onRetryPresence={retryPresence} presence={presence} key={`${project.projectId}/${activeWorkstream.workstreamId}`} projectId={project.projectId} workstreamId={activeWorkstream.workstreamId} teamId={activeWorkstream.teamId} file={openFile} entries={treeSync.entries} treeReady={treeSync.manifestReady} onDirtyPathsChange={(paths) => { dirtyPaths.current = paths; }} theme={theme} fontSize={fontPreferences.editor} fontFamily={fontFamilyCss(EDITOR_FONT_FAMILIES, fontPreferences.editorFamily)} onDirtyStateChange={(dirty) => { pendingWorkspace.current = dirty; }} onSave={saveRepositoryFile} onEmpty={() => setOpenFile(null)} onActivate={async (path) => { try { await rememberOpenFile(project.projectId, activeWorkstream.workstreamId, path); } catch (error) { setRequestError({ title: 'Unable to remember open file', message: messageFor(error, 'The file is open, but could not be remembered for next time.') }); } }} /> : <SharedWorkspaceSetup stream={activeWorkstream} repository={repository} desktop={isDesktop()} canInitialize={can('CREATE_WORKSTREAM')} busy={busy || repositoryLoading || remoteLoading} downloading={downloading} error={repositoryError || remoteError} remote={remoteRepository} canManageRepository={canManageProject} onConfigure={() => setDialog({ kind: 'repository-settings', project })} onDownload={can('JOIN_WORKSTREAM') ? () => void downloadProject(project, team!.teamId) : undefined} onConnect={() => void chooseRepository()} onInitialize={() => void setupSharedWorkspace()} onRetry={() => setRepositoryAttempt((attempt) => attempt + 1)} onExplore={() => setPanel('explorer')} />}</div>
+    {versionNotice}<div className="min-h-0 flex-1">{openFile && repository && !repositoryError && openFile.documentId && isRepositoryReady(activeWorkstream) ? <EditorWorkspace collaboration={collaboration.api} versions={versions.queue} onRetryPresence={retryPresence} presence={presence} key={`${project.projectId}/${activeWorkstream.workstreamId}`} projectId={project.projectId} workstreamId={activeWorkstream.workstreamId} teamId={activeWorkstream.teamId} file={openFile} entries={treeSync.entries} treeReady={treeSync.manifestReady} onDirtyPathsChange={(paths) => { dirtyPaths.current = paths; }} theme={theme} fontSize={fontPreferences.editor} fontFamily={fontFamilyCss(EDITOR_FONT_FAMILIES, fontPreferences.editorFamily)} onDirtyStateChange={(dirty) => { pendingWorkspace.current = dirty; }} onSave={saveRepositoryFile} onEmpty={() => setOpenFile(null)} onAgent={() => setAgentOpen((o) => !o)} onActivate={async (path) => { try { await rememberOpenFile(project.projectId, activeWorkstream.workstreamId, path); } catch (error) { setRequestError({ title: 'Unable to remember open file', message: messageFor(error, 'The file is open, but could not be remembered for next time.') }); } }} /> : <><div className="editor-tab-bar"><div className="file-tabs" /><button type="button" className="file-history-trigger" aria-label="Shared Agent" title="Shared Agent" onClick={() => setAgentOpen((o) => !o)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="12" rx="2" /><path d="M9 20h6M12 16v4" /><circle cx="9" cy="10" r="1" /><circle cx="15" cy="10" r="1" /></svg></button><TeamPresenceIndicator key={presence?.teamId} presence={presence} onRetry={retryPresence} /></div><SharedWorkspaceSetup stream={activeWorkstream} repository={repository} desktop={isDesktop()} canInitialize={can('CREATE_WORKSTREAM')} busy={busy || repositoryLoading || remoteLoading} downloading={downloading} error={repositoryError || remoteError} remote={remoteRepository} canManageRepository={canManageProject} onConfigure={() => setDialog({ kind: 'repository-settings', project })} onDownload={can('JOIN_WORKSTREAM') ? () => void downloadProject(project, team!.teamId) : undefined} onConnect={() => void chooseRepository()} onInitialize={() => void setupSharedWorkspace()} onRetry={() => setRepositoryAttempt((attempt) => attempt + 1)} onExplore={() => setPanel('explorer')} /></>}</div>
 
   </div> : !project ? <section className="team-content grid min-h-[420px] place-items-center bg-[#f8f7f2] px-7 text-center">
     <div>
@@ -343,7 +359,7 @@ export function Workspace() {
 
     </aside>}
 
-    <section className={`editor-stage m-1 min-h-[calc(100dvh-.5rem)] rounded-2xl border border-[#d8d6ce] bg-[#f8f7f2] ${activeWorkstream ? 'overflow-hidden' : 'px-4 py-8 sm:px-8 lg:px-12 lg:py-10'}`}>
+    <section className={`editor-stage m-1 min-h-[calc(100dvh-.5rem)] rounded-2xl border border-[#d8d6ce] bg-[#f8f7f2] ${activeWorkstream ? 'overflow-hidden' : 'px-4 py-8 sm:px-8 lg:px-12 lg:py-10'}`} style={agentOpen ? { marginRight: agentWidth + 10 } : undefined}>
 
       <div className={activeWorkstream ? 'h-[calc(100dvh-.5rem)] w-full' : 'mx-auto w-full max-w-[1400px]'}>
         <div className={activeWorkstream ? 'h-full' : ''} id="team-workspace">{!activeWorkstream && versionNotice}{workspaceContent}</div>
@@ -353,6 +369,11 @@ export function Workspace() {
       </div>
 
     </section>
+
+    {agentOpen && activeWorkstream && project && team && <aside className="agent-panel fixed bottom-1 right-1 top-1 z-10 overflow-y-auto rounded-2xl border border-[#d8d6ce] bg-[#efede6]" style={{ width: agentWidth }}>
+      <button className="absolute inset-y-0 left-0 w-1 cursor-col-resize z-10" type="button" aria-label="Resize agent panel" title="Drag to resize" onPointerDown={resizeAgent} onKeyDown={(e) => { if (e.key === 'ArrowLeft') setAgentWidth(Math.min(600, agentWidth + 20)); if (e.key === 'ArrowRight') setAgentWidth(Math.max(300, agentWidth - 20)); }} />
+      <AgentPanel teamId={team.teamId} projectId={project.projectId} workstreamId={activeWorkstream.workstreamId} currentUserId={getCurrentUser()?.id ?? ''} canConfigure={capabilities?.teamId === team.teamId && ['ADMIN', 'TEAM_LEAD'].includes(capabilities.role)} cwd={repository?.path} onClose={() => setAgentOpen(false)} />
+    </aside>}
 
     <WorkspaceDialogs dialog={dialog} setDialog={setDialog} busy={busy} setBusy={setBusy}
       notice={notice} setNotice={setNotice} fontPreferences={fontPreferences} setFontPreferences={setFontPreferences}

@@ -37,11 +37,11 @@ class Conversation(Base):
     team_id = Column(UUID(as_uuid=True), nullable=False)
     workstream_id = Column(UUID(as_uuid=True), nullable=True)
     visibility = Column(
-        Enum(ConversationVisibility, name="conversation_visibility"),
+        Enum(ConversationVisibility, values_callable=lambda cls: [member.value for member in cls], name="conversation_visibility"),
         nullable=False, default=ConversationVisibility.PRIVATE,
     )
     status = Column(
-        Enum(ConversationStatus, name="conversation_status"),
+        Enum(ConversationStatus, values_callable=lambda cls: [member.value for member in cls], name="conversation_status"),
         nullable=False, default=ConversationStatus.ACTIVE,
     )
     version = Column(Integer, nullable=False, default=1)
@@ -62,7 +62,7 @@ class Message(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     conversation_id = Column(UUID(as_uuid=True), ForeignKey("conversations.id"), nullable=False)
     author_id = Column(UUID(as_uuid=True), nullable=False)
-    role = Column(Enum(MessageRole, name="message_role"), nullable=False)
+    role = Column(Enum(MessageRole, values_callable=lambda cls: [member.value for member in cls], name="message_role"), nullable=False)
     body = Column(JSONB, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

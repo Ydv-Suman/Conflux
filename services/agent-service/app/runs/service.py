@@ -9,7 +9,7 @@ from app.config import get_settings
 from app.runs.models import InputManifest, Run, RunEvent, RunStatus
 from app.shared.errors import DuplicateRunError, NotFoundError, StaleControlError
 from app.shared.pagination import CursorPage, decode_cursor, encode_cursor
-from app.tasks.models import ControlLease, TaskSpecification
+from app.tasks.models import ControlLease, Task, TaskSpecification
 
 
 async def create_run(
@@ -19,10 +19,19 @@ async def create_run(
     initiator_id: uuid.UUID,
     specification_version: int,
     files: list[dict],
+    prompt: str | None = None,
 ) -> Run:
     """Create a run after verifying control, spec, and budget."""
     settings = get_settings()
     now = datetime.now(timezone.utc)
+
+    # Serialize run creation with deletion of this task.
+    task_result = await db.execute(
+        select(Task).where(Task.id == task_id, Task.deleted_at.is_(None)).with_for_update()
+    )
+    task = task_result.scalar_one_or_none()
+    if task is None:
+        raise NotFoundError("Task not found")
 
     # Verify spec version exists
     result = await db.execute(
@@ -81,6 +90,10 @@ async def create_run(
         payload={"status": "queued"},
     )
     db.add(event)
+    db.add(RunEvent(
+        run_id=run.id, sequence=1, event_type="user_message",
+        payload={"text": prompt.strip() if prompt and prompt.strip() else task.title},
+    ))
 
     await db.commit()
     await db.refresh(run)
@@ -88,11 +101,25 @@ async def create_run(
 
 
 async def get_run(db: AsyncSession, run_id: uuid.UUID) -> Run:
-    result = await db.execute(select(Run).where(Run.id == run_id))
+    result = await db.execute(select(Run).where(Run.id == run_id, Run.deleted_at.is_(None)))
     run = result.scalar_one_or_none()
     if run is None:
         raise NotFoundError(f"Run {run_id} not found")
     return run
+
+
+async def delete_run(db: AsyncSession, run_id: uuid.UUID) -> None:
+    result = await db.execute(
+        select(Run).where(Run.id == run_id, Run.deleted_at.is_(None)).with_for_update()
+    )
+    run = result.scalar_one_or_none()
+    if run is None:
+        raise NotFoundError("Run not found")
+    if run.status not in (RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.CANCELLED, RunStatus.TIMED_OUT):
+        raise StaleControlError("Cancel the active run before deleting its history")
+    # Retain usage records so removing history cannot reset the team's budget.
+    run.deleted_at = datetime.now(timezone.utc)
+    await db.commit()
 
 
 async def list_runs(
@@ -103,7 +130,7 @@ async def list_runs(
 ) -> CursorPage:
     query = (
         select(Run)
-        .where(Run.task_id == task_id)
+        .where(Run.task_id == task_id, Run.deleted_at.is_(None))
         .order_by(Run.created_at.desc(), Run.id)
         .limit(limit + 1)
     )

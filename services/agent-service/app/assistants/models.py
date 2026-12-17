@@ -21,7 +21,7 @@ class Assistant(Base):
     __tablename__ = "assistants"
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    type = Column(Enum(AssistantType, name="assistant_type"), nullable=False)
+    type = Column(Enum(AssistantType, values_callable=lambda cls: [member.value for member in cls], name="assistant_type"), nullable=False)
     team_id = Column(UUID(as_uuid=True), nullable=False)
     # NULL for shared assistants; set for personal
     user_id = Column(UUID(as_uuid=True), nullable=True)
