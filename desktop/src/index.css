@@ -321,6 +321,7 @@ html[data-theme="dark"] .agent-panel [class*="hover:bg-[#e8e6df]"]:hover { backg
 /* Chat panel dark theme */
 html[data-theme="dark"] .chat-panel { border-color: #353a41 !important; background: #17191c !important; color: #e7e9ec; }
 html[data-theme="dark"] .chat-panel [class*="text-[#6d716b]"] { color: #adb2ba !important; }
+html[data-theme="dark"] .chat-panel [class*="bg-[#d8d6ce]"] { background: #3a3f46 !important; }
 html[data-theme="dark"] .chat-panel [class*="text-[#1d211e]"] { color: #eef0f3 !important; }
 html[data-theme="dark"] .chat-panel [class*="border-[#d8d6ce]"],
 html[data-theme="dark"] .chat-panel [class*="border-[#c7c5bd]"] { border-color: #3a3f46 !important; }
