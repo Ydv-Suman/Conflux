@@ -1,6 +1,29 @@
 name: conflux
 
 services:
+  gatewayserver:
+    build:
+      context: ../../services/gatewayserver
+    environment:
+      GATEWAY_PORT: 9090
+      IDENTITY_SERVICE_URL: http://identity-service:8080
+      WORKSPACE_SERVICE_URL: http://workspace-service:9000
+      COLLABORATION_SERVICE_URL: http://collaboration-service:8090
+      COLLABORATION_SERVICE_WS_URL: ws://collaboration-service:8090
+      AGENT_SERVICE_URL: http://agent-service:8000
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,tauri://localhost,http://tauri.localhost,https://tauri.localhost}
+    ports:
+      - "${GATEWAY_PORT:-9090}:9090"
+    depends_on:
+      identity-service:
+        condition: service_started
+      workspace-service:
+        condition: service_started
+      collaboration-service:
+        condition: service_started
+      agent-service:
+        condition: service_started
+
   identity-database:
     image: postgres:18
     environment:
@@ -8,7 +31,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-identity123}
       POSTGRES_DB: identityDB
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - ${POSTGRES_DATA_PATH:-/Users/sumanyadav/Desktop/Database/Conflux_identity/pgdata}:/var/lib/postgresql
     healthcheck:
@@ -24,7 +47,7 @@ services:
       POSTGRES_PASSWORD: ${WORKSPACE_POSTGRES_PASSWORD:-workspace123}
       POSTGRES_DB: workspaceDB
     ports:
-      - "5431:5432"
+      - "127.0.0.1:5431:5432"
     volumes:
       - ${WORKSPACE_POSTGRES_DATA_PATH:-/Users/sumanyadav/Desktop/Database/conflux_workspace/pgdata}:/var/lib/postgresql
     healthcheck:
@@ -56,11 +79,11 @@ services:
       EMAIL_VERIFICATION_TTL: ${EMAIL_VERIFICATION_TTL:-24h}
       AUTH_SECURE_COOKIES: ${AUTH_SECURE_COOKIES:-false}
       AUTH_COOKIE_SAME_SITE: ${AUTH_COOKIE_SAME_SITE:-Strict}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
-      FORWARD_HEADERS_STRATEGY: ${FORWARD_HEADERS_STRATEGY:-none}
-    ports:
-      - "8080:8080"
-      - "9090:9090"
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,tauri://localhost,http://tauri.localhost,https://tauri.localhost}
+      FORWARD_HEADERS_STRATEGY: framework
+    expose:
+      - "8080"
+      - "9090"
     volumes:
       - ../../services/identity-service/secrets/jwt-public.pem:/run/secrets/conflux/jwt-public.pem:ro
       - ../../services/identity-service/secrets/jwt-private.pem:/run/secrets/conflux/jwt-private.pem:ro
@@ -81,10 +104,10 @@ services:
       IDENTITY_GRPC_TARGET: identity-service:9090
       IDENTITY_GRPC_PLAINTEXT: "true"
       INTERNAL_GRPC_TOKEN: ${INTERNAL_GRPC_TOKEN:-local-development-internal-token-123456}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
-      FORWARD_HEADERS_STRATEGY: ${FORWARD_HEADERS_STRATEGY:-none}
-    ports:
-      - "9000:9000"
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,tauri://localhost,http://tauri.localhost,https://tauri.localhost}
+      FORWARD_HEADERS_STRATEGY: framework
+    expose:
+      - "9000"
     volumes:
       - ../../services/identity-service/secrets/jwt-public.pem:/run/secrets/conflux/jwt-public.pem:ro
     depends_on:
@@ -99,10 +122,11 @@ services:
     environment:
       IDENTITY_API_URL: http://identity-service:8080
       WORKSPACE_API_URL: http://workspace-service:9000
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,tauri://localhost,http://tauri.localhost,https://tauri.localhost}
       COLLABORATION_DATA_DIR: /app/documents
       COLLABORATION_BACKUP_DIR: /app/backups
-    ports:
-      - "8090:8090"
+    expose:
+      - "8090"
     volumes:
       - collaboration-data:/app/documents
       - collaboration-backups:/app/backups
@@ -119,7 +143,7 @@ services:
       POSTGRES_PASSWORD: ${AGENT_POSTGRES_PASSWORD:-agent123}
       POSTGRES_DB: agentDB
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - ${AGENT_POSTGRES_DATA_PATH:-/Users/sumanyadav/Desktop/Database/conflux_agent/pgdata}:/var/lib/postgresql
     healthcheck:
@@ -142,9 +166,9 @@ services:
       JWT_PUBLIC_KEY_PATH: /run/secrets/conflux/jwt-public.pem
       JWT_ISSUER: ${JWT_ISSUER:-http://localhost:8080}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-conflux-api}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173}
-    ports:
-      - "8000:8000"
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,tauri://localhost,http://tauri.localhost,https://tauri.localhost}
+    expose:
+      - "8000"
     volumes:
       - ../../services/identity-service/secrets/jwt-public.pem:/run/secrets/conflux/jwt-public.pem:ro
     depends_on:

@@ -1,0 +1,72 @@
+server:
+  port: ${GATEWAY_PORT:9090}
+  forward-headers-strategy: none
+
+spring:
+  application:
+    name: gatewayserver
+  cloud:
+    gateway:
+      server:
+        webflux:
+          # No externally supplied forwarding chain is trusted at this public edge.
+          trusted-proxies: '^$'
+          websocket:
+            allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,tauri://localhost,http://tauri.localhost,https://tauri.localhost}
+          x-forwarded:
+            prefix-enabled: false
+          httpclient:
+            connect-timeout: 5000
+            websocket:
+              # Match collaboration's maximum binary document update (2 MiB).
+              max-frame-payload-length: 2097152
+          default-filters:
+            - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
+          globalcors:
+            add-to-simple-url-handler-mapping: true
+            cors-configurations:
+              '[/**]':
+                allowedOrigins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,tauri://localhost,http://tauri.localhost,https://tauri.localhost}
+                allowedMethods: [GET, POST, PUT, PATCH, DELETE, OPTIONS, HEAD]
+                allowedHeaders: '*'
+                exposedHeaders: [ETag, Location, Retry-After]
+                allowCredentials: true
+                maxAge: 3600
+          routes:
+            - id: identity
+              uri: ${IDENTITY_SERVICE_URL:http://localhost:8080}
+              predicates:
+                - Path=/api/auth/**,/api/users/**,/api/teams/**,/api/invitations/**,/oauth2/**,/login/oauth2/**,/.well-known/**
+            - id: workspace
+              uri: ${WORKSPACE_SERVICE_URL:http://localhost:9000}
+              predicates:
+                - Path=/workspace/api/**
+              filters:
+                - StripPrefix=1
+            - id: collaboration-websocket
+              uri: ${COLLABORATION_SERVICE_WS_URL:ws://localhost:8090}
+              predicates:
+                - Path=/collaboration/ws/**
+              filters:
+                - StripPrefix=1
+            - id: collaboration-http
+              uri: ${COLLABORATION_SERVICE_URL:http://localhost:8090}
+              predicates:
+                - Path=/collaboration/api/**
+              filters:
+                - StripPrefix=1
+            - id: agent
+              uri: ${AGENT_SERVICE_URL:http://localhost:8001}
+              predicates:
+                - Path=/agent/v1/**
+              filters:
+                - StripPrefix=1
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never

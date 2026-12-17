@@ -20,9 +20,16 @@ cp .env.example .env
 npm start
 ```
 
-Identity Service must be available at `VITE_IDENTITY_API_URL`, and Workspace Service must be available at `VITE_WORKSPACE_API_URL`. The desktop client sends the in-memory bearer token to Workspace Service but deliberately omits Identity refresh cookies from cross-service requests.
+Start the Compose stack, including `gatewayserver`, before opening the desktop.
+`VITE_GATEWAY_API_URL` is the only service endpoint setting (default
+`http://localhost:9090`). Identity, workspace, collaboration HTTP/WebSockets,
+and agent HTTP/SSE all use this gateway. Workspace and agent requests still
+omit refresh cookies and carry the bearer token. Authentication cookies keep
+the existing `/api/auth` path.
 
-The collaborative editor connects to `VITE_COLLABORATION_WS_URL` (default `ws://localhost:8090`). Select a project and team to open their shared workspace, then open a file from the connected local repository.
+Restart Vite or `npm start` after changing `.env`. If using a remote gateway,
+use HTTPS and add its HTTPS/WSS origins to the native CSP in
+`src-tauri/tauri.conf.json` before packaging.
 
 Run `npm start` to use local repository features. Open a project and team, select Explorer below the Conflux logo, and choose **Select local folder**. Conflux validates the Git repository, shows its local files, and saves the active file with `Cmd+S` or `Ctrl+S`. Browser-only development at `http://localhost:5173` cannot access local folders.
 
