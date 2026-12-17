@@ -1008,6 +1008,49 @@ Policy Engine
 
 Conflux separates broad coordination from feature-specific discussion.
 
+## Planned team chat requirements
+
+Team chat will be available inside the editor so members can follow requirements
+and coordinate without switching applications. Each team has its own conversation;
+only current members of that team may read its history, send messages, or receive
+live updates. The Identity Service team roster is the source of truth for chat
+membership: joining a team grants access automatically, and removal revokes it.
+Admins and team leads manage members through the existing team controls; chat
+does not keep a separate membership list. The backend must check current team
+membership on every history request, send, and live connection, including after
+a connection has opened.
+
+The Projects panel shows a Chat action under the selected team alongside
+Contributions. Every current team member can open it; the team Chat action and
+editor chat icon show the same unread badge. Opening chat preserves the file,
+cursor, and unsaved edits. Admins and leads manage the roster through existing
+team controls.
+
+Messages are regular by default. The composer has a small **Urgent** toggle
+beside Send; selecting it asks for confirmation before notifying team members
+over their editors and resets after the message is sent. Regular messages update
+an unread badge on the chat icon (`1` through `9`, then `9+`). Urgent messages
+show a small, dismissible editor notification with the sender, team, and preview;
+opening it navigates to that message. An urgent message has a visible label and
+an **Acknowledge** action distinct from marking it read. Limit urgent sends per
+member so editor interruptions remain meaningful. Persist each member's read
+position and urgent acknowledgements so reconnects and multiple devices agree.
+
+Implement the chat backend in Spring Boot with a dedicated PostgreSQL `chatDB`.
+Persist messages before live delivery; clients fetch missed messages after
+reconnect. Encrypt message bodies with authenticated encryption at rest and
+serve all traffic through the gateway over HTTPS/WSS in deployed environments.
+Store encryption keys outside `chatDB`, support key rotation, and keep plaintext
+out of logs and notification payloads where possible. Server-managed encryption
+protects a copied database; it does not prevent an attacker controlling the
+running chat service and its keys from reading messages. End-to-end encryption,
+if required, needs a separate key and device design before implementation.
+
+The Compose `chat-database` and `chat-service` scaffold reserve storage and
+an internal service for this planned feature. Only health is exposed; the chat API,
+UI, and live delivery are not implemented yet; the existing workstream chat and agent mention concepts below remain part of
+the broader product vision.
+
 Team or project chat is available to every project member, regardless of their active workstream, and is used for announcements and coordination across workstreams. Workstream chat contains feature discussion, task context, and agent mentions. Mentioning an agent profile in workstream chat creates a task whose runs inherit that workstream's context.
 
 Example:

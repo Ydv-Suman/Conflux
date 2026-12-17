@@ -1,0 +1,35 @@
+name: Chat Service CI
+
+on:
+  push:
+    paths:
+      - services/chat-service/**
+      - .github/workflows/chat-ci.yml
+  pull_request:
+    paths:
+      - services/chat-service/**
+      - .github/workflows/chat-ci.yml
+
+concurrency:
+  group: chat-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+          cache-dependency-path: services/chat-service/pom.xml
+      - name: Build chat service
+        run: ./mvnw --batch-mode -DskipTests package
+        working-directory: services/chat-service
+      - name: Build chat service image
+        run: docker build -t conflux-chat-service:ci services/chat-service
