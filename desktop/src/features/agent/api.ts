@@ -134,7 +134,7 @@ export const getRunEvents = (runId: string, afterSequence = -1) =>
 
 // --- SSE ---
 
-export const streamRunEvents = (runId: string, lastEventId?: string): EventSource => {
+export const streamRunEvents = (runId: string): EventSource => {
   const url = `${AGENT_URL}/v1/runs/${runId}/stream`;
   const source = new EventSource(url);
   return source;

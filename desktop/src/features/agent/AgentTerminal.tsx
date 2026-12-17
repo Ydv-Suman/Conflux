@@ -118,7 +118,6 @@ export function AgentTerminal({ command, args, cwd, env, isolateAuth = false, on
       term.dispose();
       void invoke('terminal_kill', { id }).catch(() => {});
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [command, argsKey, cwd, isolateAuth]);
 
   return <div ref={containerRef} className="w-full h-full min-h-[200px]" />;

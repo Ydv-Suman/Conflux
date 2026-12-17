@@ -100,7 +100,7 @@ export function TaskDetail({ task, assistant, onBack, repositoryRoot, canDelete,
       autoStarted.current = true;
       void startSession();
     }
-  }, [autoStart, cli, assistant?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [autoStart, cli, assistant?.id]);
 
   const endSession = () => {
     setSessionActive(false);

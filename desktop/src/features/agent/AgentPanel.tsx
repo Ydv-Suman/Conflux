@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PanelHeader } from '../../components/PanelHeader';
 import {
   listAssistants,
@@ -11,7 +11,6 @@ import {
 } from './api';
 import {
   AddAgentForm,
-  AgentConnectionList,
   loadConnections,
   saveConnections,
   removeAgentKey,
@@ -351,14 +350,6 @@ function PersonalAgentView({ initialView, cwd, onDisconnect }: { initialView: Pe
     setView({ kind: 'chat', agent: conn });
   };
 
-  const removeConnection = (id: string) => {
-    const updated = connections.filter((c) => c.id !== id);
-    setConnections(updated);
-    saveConnections(updated);
-    removeAgentKey(id);
-    const last = loadLastPersonal();
-    if (last?.type === 'api' && last.connectionId === id) localStorage.removeItem(LAST_PERSONAL_KEY);
-  };
 
   if (!view) return <p className="text-xs text-[#6d716b] text-center py-6">No agent selected. Click Personal to pick one.</p>;
 
