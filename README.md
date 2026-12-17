@@ -4,11 +4,44 @@
 
 Conflux is a collaborative desktop IDE designed for software teams working with AI.
 
-Instead of giving every developer an isolated AI coding assistant, Conflux creates a shared project with collaborative **workstreams** where team members and specialized AI agents work on independent features without disrupting one another.
+Instead of giving every developer an isolated AI coding assistant, Conflux creates
+a shared project with collaborative workstreams where team members and AI agents
+can work on independent features. The long-term vision includes shared terminals,
+AI-generated change review, and approval before consequential actions enter the
+canonical workspace. These capabilities are at different stages of development.
+The source repository remains on developers' machines.
 
-The product vision includes editing code together in real time, seeing each other's cursors and changes, communicating through team and workstream chat, using a per-workstream shared terminal, assigning tasks to shared AI role profiles, reviewing AI-generated changes, and approving consequential actions before they enter the canonical workspace. These capabilities are at different stages of implementation; see [Status](#status).
+## What works today
 
-The source repository remains on developers' machines. Conflux does not require the repository itself to be hosted by Conflux.
+- A Tauri desktop editor opens local Git repositories, synchronizes documents with other team members, shows presence and cursors, and keeps local recovery state for interrupted edits.
+- Projects and teams support invitations, shared workspace setup, repository downloads, file history, Git changes, and a Contributions view for authorized team managers.
+- Team chat is available inside the editor. Messages appear in chronological order under date headings, with older history available on demand. Regular messages update unread counts; urgent messages interrupt the editor until opened in chat and can be acknowledged.
+- A local terminal opens with Ctrl+backtick on macOS, Windows, and Linux. Personal CLI agents run on the developer's device; shared agents have team configuration, tasks, run history, and a terminal-style session view.
+- Desktop HTTP, WebSocket, and agent event requests enter through Gateway Server. Identity, workspace, collaboration, agent, and chat services run behind it in the local Compose stack.
+
+These features still depend on a running backend and a local Git checkout. The workstream model, multi-agent review pipeline, shared remote terminal, and automated AI patch application described below are product direction unless called out as implemented.
+
+## Run locally
+
+Requirements: Docker, Node.js 22, npm, Rust stable, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your operating system.
+
+1. Copy `infra/docker-compose/.env.example` to `infra/docker-compose/.env`. Replace the example passwords and tokens, set the PostgreSQL data paths for your machine, generate the chat encryption key with `openssl rand -base64 32`, and configure the required Identity Service JWT key files. See [local Compose setup](infra/docker-compose/README.md) and [Identity Service setup](services/identity-service/README.md).
+2. Start the backend from the repository root:
+
+   ```sh
+   docker compose --env-file infra/docker-compose/.env -f infra/docker-compose/docker-compose.yml up -d --build
+   ```
+
+3. Start the desktop:
+
+   ```sh
+   cd desktop
+   npm ci
+   cp .env.example .env
+   npm start
+   ```
+
+The desktop uses `VITE_GATEWAY_API_URL=http://localhost:9090` for local development. The gateway routes requests to the private services; it is the only published application port. Use an HTTPS gateway URL and update the native CSP when packaging for a remote backend. See [desktop setup](desktop/README.md) and [gateway routes](services/gatewayserver/README.md).
 
 ---
 
@@ -1008,50 +1041,37 @@ Policy Engine
 
 Conflux separates broad coordination from feature-specific discussion.
 
-## Planned team chat requirements
+## Team chat now
 
-Team chat will be available inside the editor so members can follow requirements
-and coordinate without switching applications. Each team has its own conversation;
-only current members of that team may read its history, send messages, or receive
-live updates. The Identity Service team roster is the source of truth for chat
-membership: joining a team grants access automatically, and removal revokes it.
-Admins and team leads manage members through the existing team controls; chat
-does not keep a separate membership list. The backend must check current team
-membership on every history request, send, and live connection, including after
-a connection has opened.
+Each team has one conversation inside the editor. Current team members are added
+automatically through the Identity Service roster; the chat service checks
+membership for message history, sending, unread counts, acknowledgements, and
+live delivery. Admins and leads update membership using the existing team
+controls. The team Chat action and editor chat icon open the same conversation
+without closing the active file.
 
-The Projects panel shows a Chat action under the selected team alongside
-Contributions. Every current team member can open it; the team Chat action and
-editor chat icon show the same unread badge. Opening chat preserves the file,
-cursor, and unsaved edits. Admins and leads manage the roster through existing
-team controls.
+Messages are regular by default. They display oldest to newest, grouped by local
+calendar date, with a control to load earlier pages. Unread counts appear on the
+chat icon as `1` through `9`, then `9+`. The composer has an optional **Urgent**
+checkbox and confirmation. An urgent message opens a centered editor notice for
+other members; **Open in chat** takes them to the message. Urgent messages also
+have an **Acknowledge** action in the conversation.
 
-Messages are regular by default. The composer has a small **Urgent** toggle
-beside Send; selecting it asks for confirmation before notifying team members
-over their editors and resets after the message is sent. Regular messages update
-an unread badge on the chat icon (`1` through `9`, then `9+`). Urgent messages
-show a small, dismissible editor notification with the sender, team, and preview;
-opening it navigates to that message. An urgent message has a visible label and
-an **Acknowledge** action distinct from marking it read. Limit urgent sends per
-member so editor interruptions remain meaningful. Persist each member's read
-position and urgent acknowledgements so reconnects and multiple devices agree.
+The Spring Boot chat service stores messages, read positions, and acknowledgements
+in its own PostgreSQL `chatDB`. It encrypts message bodies at rest with AES-GCM
+using keys supplied outside the database. The gateway carries chat HTTP and
+WebSocket traffic (`/chat/api/**` and `/chat/ws/**`). Deployed gateways need
+HTTPS/WSS. Server-managed encryption protects a copied database, but it does not
+protect messages from a compromised running service with access to the keys.
 
-Implement the chat backend in Spring Boot with a dedicated PostgreSQL `chatDB`.
-Persist messages before live delivery; clients fetch missed messages after
-reconnect. Encrypt message bodies with authenticated encryption at rest and
-serve all traffic through the gateway over HTTPS/WSS in deployed environments.
-Store encryption keys outside `chatDB`, support key rotation, and keep plaintext
-out of logs and notification payloads where possible. Server-managed encryption
-protects a copied database; it does not prevent an attacker controlling the
-running chat service and its keys from reading messages. End-to-end encryption,
-if required, needs a separate key and device design before implementation.
+Workstream-specific chat, agent mentions, and the example below describe the
+longer term product direction. See the [chat service design](services/chat-service/README.md)
+for its data model and security requirements.
 
-The Compose `chat-database` and `chat-service` scaffold reserve storage and
-an internal service for this planned feature. Only health is exposed; the chat API,
-UI, and live delivery are not implemented yet; the existing workstream chat and agent mention concepts below remain part of
-the broader product vision.
-
-Team or project chat is available to every project member, regardless of their active workstream, and is used for announcements and coordination across workstreams. Workstream chat contains feature discussion, task context, and agent mentions. Mentioning an agent profile in workstream chat creates a task whose runs inherit that workstream's context.
+The proposed project and workstream chat layers would support announcements
+across workstreams and feature discussions with agent mentions. Mentioning an
+agent profile in workstream chat could create a task whose runs inherit that
+workstream's context.
 
 Example:
 
@@ -1262,24 +1282,28 @@ RBAC + Policy Engine
 
 # Backend Architecture
 
-The target architecture uses three Java services and one Python Agent Service. They remain separate because they own different state and have different latency and scaling requirements.
+The current backend has a Java gateway, Java identity, workspace, collaboration,
+and chat services, and a Python agent service. They remain separate because they
+own different state and have different latency and scaling requirements.
 
 ```text
                          CONFLUX DESKTOP
                     Tauri + React + TypeScript
                               │
-                       REST / WebSocket
+                  REST / WebSocket / SSE
                               │
-             ┌────────────────┬───────────────┬────────────────┐
-             ▼                ▼               ▼                ▼
-       COLLABORATION       IDENTITY        WORKSPACE          AGENT
-          SERVICE          AND TEAM         SERVICE           SERVICE
-       Java/WebFlux      Java/Spring      Java/Spring         Python
-       workstream WS     auth and RBAC    Git semantics     task-scoped runs
-       Yjs/presence      membership       patches/merge     review pipeline
+                       GATEWAY SERVER
+                              │
+          ┌───────────┬───────┼────────┬───────────┐
+          ▼           ▼       ▼        ▼           ▼
+      IDENTITY    WORKSPACE   CHAT  COLLABORATION  AGENT
+      auth/team   projects   team     Yjs and     tasks/runs
+      membership  Git state  messages presence   AI providers
 ```
 
-Internal RPC and Protocol Buffers are introduced only when a cross-service feature requires them. They are not part of the initial convergence proof.
+Internal gRPC supports authorization checks between services. Each backend owns
+its data; the desktop connects through the gateway. See [gateway routes](services/gatewayserver/README.md)
+and [Compose services](infra/docker-compose/README.md).
 
 ---
 
@@ -1352,10 +1376,24 @@ Teams, invitations, and membership
 
 Capabilities and leadership priority
 
-Team and project chat
+Team membership checks used by chat
 ```
 
 The Collaboration Service consumes the authenticated identity and applies team/workstream authorization when a client joins a realtime room.
+
+---
+
+# Chat Service
+
+**Language:** Java
+
+**Framework:** Spring Boot
+
+The Chat Service owns one conversation per team, message history, read positions,
+urgent acknowledgements, and live delivery. It checks current membership through
+Identity Service and stores encrypted message bodies in its dedicated PostgreSQL
+database. The desktop reaches its REST and WebSocket endpoints through Gateway
+Server. Workstream chat and agent mentions are future extensions.
 
 ---
 
@@ -1365,7 +1403,10 @@ The Collaboration Service consumes the authenticated identity and applies team/w
 
 **Framework:** FastAPI with an asynchronous HTTP/event-streaming runtime
 
-The initial implementation may use the OpenAI Agents SDK for Python for tool execution, guardrails, streaming, tracing, and resumable task runs. Conflux still owns task, workstream, patch, approval, and authorization semantics rather than delegating those product rules to the SDK.
+The current service exposes team-scoped shared agent configuration, tasks, runs,
+event streams, and provider integration. The desktop also hosts personal CLI
+agents and interactive terminal sessions. The reviewed patch and approval
+pipeline below is a target design, not a completed workflow.
 
 The Agent Service owns AI execution and orchestration.
 
@@ -1628,7 +1669,25 @@ Python generation
 
 ---
 
-# Reference Monorepo Structure
+# Repository Layout
+
+The current top-level layout is:
+
+```text
+desktop/                 Tauri and React editor
+services/
+  gatewayserver/         Desktop API and WebSocket entry point
+  identity-service/      Accounts, teams, invitations, authorization
+  workspace-service/     Projects, workstreams, repository metadata
+  collaboration-service/ Realtime documents and presence
+  agent-service/         Shared agent tasks and runs
+  chat-service/          Encrypted team messages and live delivery
+infra/docker-compose/    Local service and database stack
+docs/                    Design and workflow documents
+```
+
+The expanded tree below is a **proposed architecture**, not a literal listing of
+directories in this checkout.
 
 ```text
 conflux/
@@ -1810,7 +1869,10 @@ conflux/
 
 ---
 
-# Technology Stack
+# Technology Stack (Current and Planned)
+
+This table includes target components discussed in the architecture sections.
+Consult each service manifest for its current dependencies.
 
 | Area                    | Technology                   |
 | ----------------------- | ---------------------------- |
@@ -2404,13 +2466,19 @@ and human authority.
 
 # Status
 
-**Architecture / Early Development**
+**Active development.** The desktop, gateway, and five downstream services are present.
+Authenticated collaborative editing, durable receipts, SQLite recovery, team
+presence, invitations, shared workspace setup, repository download, file history,
+Git Changes, and the manager Contributions view are implemented. Team chat now
+provides encrypted storage, live delivery, unread counts, urgent editor notices,
+acknowledgements, chronological messages, and date-grouped history.
 
-Authenticated collaborative editing, durable backend receipts, desktop SQLite recovery and retries, and team presence are implemented. The manual two-user desktop checks passed as reported by the user on 2026-11-05.
-
-Edit attribution and close-triggered file history are implemented with scoped backend permissions. The admin/lead Contributions dashboard covers validated account edits with evidence snapshots. Active-file initials and named live cursors/selections are implemented on a separate ephemeral workstream connection and await native visual acceptance. A read-only Git Changes panel is implemented for local status and HEAD-to-disk diffs, with native visual acceptance pending. Shared Git checkpoints, shared terminals, and AI workflows remain planned. The existing activity API identifies update submitters, not verified original authors.
-
-AI functionality will be introduced only after realtime human collaboration is reliable.
+The desktop includes a local terminal, personal CLI agents, and shared agent
+configuration, tasks, runs, and interactive terminal sessions. The larger
+workstream lifecycle, shared remote terminal, multi-agent review pipeline,
+approval flow, and safe automated patch application described above remain
+design goals. Consult each service's code and tests for the exact currently
+supported API surface.
 
 ---
 
