@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PanelHeader } from '../../components/PanelHeader';
 import { getMessages, sendMessage, updateReadPosition, acknowledgeUrgent, type ChatMessage } from './api';
 import { useChatSocket } from './useChatSocket';
@@ -20,6 +20,13 @@ export function ChatPanel({ teamId, currentUserId, members, focusMessageId, onCl
   const bottomRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = useState(true);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderError, setOlderError] = useState(false);
+  const pendingScrollHeight = useRef<number | null>(null);
+  const activeTeamId = useRef(teamId);
+  activeTeamId.current = teamId;
+  const orderedMessages = [...messages].sort((a, b) => a.sequence - b.sequence);
 
   const memberMap = useRef(new Map<string, string>());
   memberMap.current = new Map(members.map(m => [m.userId, m.username]));
@@ -29,23 +36,38 @@ export function ChatPanel({ teamId, currentUserId, members, focusMessageId, onCl
 
   // Load history
   useEffect(() => {
+    let cancelled = false;
     setLoading(true);
     setError(null);
+    setMessages([]);
+    setHasOlder(false);
+    setLoadingOlder(false);
+    setOlderError(false);
+    setAtBottom(true);
+    pendingScrollHeight.current = null;
     getMessages(teamId)
       .then(msgs => {
-        setMessages(msgs);
+        if (cancelled) return;
+        setMessages(current => {
+          const byId = new Map([...msgs, ...current.filter(message => message.teamId === teamId)]
+            .map(message => [message.id, message]));
+          return [...byId.values()];
+        });
+        setHasOlder(msgs.length === 50);
         // Mark read up to latest
         if (msgs.length) {
           const max = Math.max(...msgs.map(m => m.sequence));
           void updateReadPosition(teamId, max).catch(() => {});
         }
       })
-      .catch(() => setError('Failed to load messages'))
-      .finally(() => setLoading(false));
+      .catch(() => { if (!cancelled) setError('Failed to load messages'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [teamId]);
 
   // Live messages
   const handleLive = useCallback((msg: ChatMessage) => {
+    if (msg.teamId !== teamId) return;
     setMessages(prev => {
       if (prev.some(m => m.id === msg.id)) return prev;
       return [...prev, msg];
@@ -54,6 +76,37 @@ export function ChatPanel({ teamId, currentUserId, members, focusMessageId, onCl
   }, [teamId]);
 
   useChatSocket(teamId, handleLive);
+
+  const loadOlder = async () => {
+    if (loadingOlder || !hasOlder || !messages.length) return;
+    const requestedTeamId = teamId;
+    setLoadingOlder(true);
+    setOlderError(false);
+    setAtBottom(false);
+    try {
+      const oldestSequence = Math.min(...messages.map(message => message.sequence));
+      const older = await getMessages(teamId, oldestSequence);
+      if (activeTeamId.current !== requestedTeamId) return;
+      pendingScrollHeight.current = listRef.current?.scrollHeight ?? null;
+      setHasOlder(older.length === 50);
+      setMessages(current => {
+        const byId = new Map([...current, ...older].map(message => [message.id, message]));
+        return [...byId.values()];
+      });
+    } catch {
+      if (activeTeamId.current !== requestedTeamId) return;
+      pendingScrollHeight.current = null;
+      setOlderError(true);
+    } finally {
+      if (activeTeamId.current === requestedTeamId) setLoadingOlder(false);
+    }
+  };
+
+  useLayoutEffect(() => {
+    if (pendingScrollHeight.current === null || !listRef.current) return;
+    listRef.current.scrollTop += listRef.current.scrollHeight - pendingScrollHeight.current;
+    pendingScrollHeight.current = null;
+  }, [messages]);
 
   // Auto-scroll
   useEffect(() => {
@@ -105,6 +158,9 @@ export function ChatPanel({ teamId, currentUserId, members, focusMessageId, onCl
     const d = new Date(iso);
     return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
+  const formatDate = (iso: string) => new Intl.DateTimeFormat('en-US', {
+    month: 'short', day: 'numeric', year: 'numeric',
+  }).format(new Date(iso));
 
   return <div className="flex h-full flex-col">
     <div className="p-3">
@@ -119,27 +175,34 @@ export function ChatPanel({ teamId, currentUserId, members, focusMessageId, onCl
       {loading && <p className="py-4 text-center text-xs text-[#6d716b]">Loading messages...</p>}
       {!loading && error && <p className="py-4 text-center text-xs text-red-600">{error}</p>}
       {!loading && !error && !messages.length && <p className="py-8 text-center text-xs text-[#6d716b]">No messages yet. Start the conversation.</p>}
+      {!loading && !error && hasOlder && <button type="button" className="mx-auto mb-3 block text-xs font-medium text-[#6d716b] underline" disabled={loadingOlder} onClick={() => void loadOlder()}>{loadingOlder ? 'Loading…' : 'Load older messages'}</button>}
+      {olderError && <p className="mb-3 text-center text-xs text-red-600" role="alert">Could not load older messages. Try again.</p>}
 
-      {messages.map(msg => {
+      {orderedMessages.map((msg, index) => {
         const isOwn = msg.senderId === currentUserId;
         const acked = msg.urgent && msg.acknowledgements.some(a => a.userId === currentUserId);
-        return <div key={msg.id} data-message-id={msg.id} className={`mb-2 flex ${isOwn ? 'justify-end' : 'justify-start'}`}>
-          <div className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${isOwn ? 'bg-[#1d211e] text-white' : 'bg-[#e8e6df] text-[#1d211e]'} ${msg.urgent ? 'border-l-2 border-orange-400' : ''}`}>
-            {!isOwn && <div className="mb-0.5 text-[10px] font-medium opacity-60">{displayName(msg.senderId)}</div>}
-            {msg.urgent && <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-orange-500">Urgent</div>}
-            <div className="whitespace-pre-wrap break-words">{msg.text}</div>
-            <div className="mt-1 flex items-center gap-2">
-              <span className="text-[10px] opacity-50">{formatTime(msg.createdAt)}</span>
-              {msg.urgent && !isOwn && !acked && (
-                <button
-                  type="button"
-                  className="text-[10px] font-medium text-orange-500 hover:text-orange-600"
-                  onClick={() => void handleAck(msg)}
-                >
-                  Acknowledge
-                </button>
-              )}
-              {msg.urgent && acked && <span className="text-[10px] text-green-600">Acknowledged</span>}
+        const date = new Date(msg.createdAt).toDateString();
+        const previousDate = index > 0 ? new Date(orderedMessages[index - 1].createdAt).toDateString() : null;
+        return <div key={msg.id}>
+          {date !== previousDate && <div className="my-4 flex items-center gap-2 text-center text-xs font-medium text-[#6d716b]" role="separator" aria-label={formatDate(msg.createdAt)}><span className="h-px flex-1 bg-[#d8d6ce]" /><span>{formatDate(msg.createdAt)}</span><span className="h-px flex-1 bg-[#d8d6ce]" /></div>}
+          <div data-message-id={msg.id} className={`mb-2 flex ${isOwn ? 'justify-end' : 'justify-start'}`}>
+            <div className={`max-w-[85%] rounded-lg px-3 py-2 text-sm ${isOwn ? 'bg-[#1d211e] text-white' : 'bg-[#e8e6df] text-[#1d211e]'} ${msg.urgent ? 'border-l-2 border-orange-400' : ''}`}>
+              {!isOwn && <div className="mb-0.5 text-[10px] font-medium opacity-60">{displayName(msg.senderId)}</div>}
+              {msg.urgent && <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-orange-500">Urgent</div>}
+              <div className="whitespace-pre-wrap break-words">{msg.text}</div>
+              <div className="mt-1 flex items-center gap-2">
+                <span className="text-[10px] opacity-50">{formatTime(msg.createdAt)}</span>
+                {msg.urgent && !isOwn && !acked && (
+                  <button
+                    type="button"
+                    className="text-[10px] font-medium text-orange-500 hover:text-orange-600"
+                    onClick={() => void handleAck(msg)}
+                  >
+                    Acknowledge
+                  </button>
+                )}
+                {msg.urgent && acked && <span className="text-[10px] text-green-600">Acknowledged</span>}
+              </div>
             </div>
           </div>
         </div>;
