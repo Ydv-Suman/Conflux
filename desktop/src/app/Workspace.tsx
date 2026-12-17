@@ -44,6 +44,9 @@ import {
   type TeamInvitation
 } from '../features/teams/api';
 import { AgentPanel } from '../features/agent/AgentPanel';
+import { ChatPanel } from '../features/chat/ChatPanel';
+import { useChatSocket } from '../features/chat/useChatSocket';
+import type { ChatMessage } from '../features/chat/api';
 import { TeamPresenceIndicator } from '../features/teams/TeamPresenceIndicator';
 import { ActivityRail } from './ActivityRail';
 import { WorkspaceDialogs } from './WorkspaceDialogs';
@@ -93,10 +96,39 @@ export function Workspace() {
     members, setMembers, capabilities, workstreams, setWorkstreams, activeWorkstream, setActiveWorkstream,
     loading, notice, setNotice, load } = useWorkspaceSelection(canLeaveWorkspace, onOpenShared);
   const [agentOpen, setAgentOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [urgentNotices, setUrgentNotices] = useState<ChatMessage[]>([]);
+  const [chatFocusMessageId, setChatFocusMessageId] = useState<string | null>(null);
+  const seenUrgentMessages = useRef(new Set<string>());
+  const chatTeamId = activeWorkstream && team && activeWorkstream.teamId === team.teamId
+    ? team.teamId : null;
+  const handleTeamChatMessage = useCallback((message: ChatMessage) => {
+    if (!message.urgent || message.senderId === getCurrentUser()?.id) return;
+    const key = `${message.teamId}/${message.id}`;
+    if (seenUrgentMessages.current.has(key)) return;
+    seenUrgentMessages.current.add(key);
+    setUrgentNotices(current => [...current, message]);
+  }, []);
+  useChatSocket(chatTeamId, handleTeamChatMessage);
+  const visibleUrgentNotices = urgentNotices.filter(message => message.teamId === chatTeamId);
   const [agentWidth, setAgentWidth] = useState(() => {
     const saved = Number(localStorage.getItem('agentPanelWidth'));
     return saved >= 300 && saved <= 600 ? saved : 360;
   });
+  const [chatWidth, setChatWidth] = useState(() => {
+    const saved = Number(localStorage.getItem('chatPanelWidth'));
+    return saved >= 280 && saved <= 500 ? saved : 320;
+  });
+  const resizeChat = (event: React.PointerEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    const resize = (moveEvent: PointerEvent) => {
+      const rightEdge = agentOpen ? window.innerWidth - agentWidth - 8 : window.innerWidth;
+      const width = Math.min(500, Math.max(280, rightEdge - moveEvent.clientX - 4));
+      setChatWidth(width); localStorage.setItem('chatPanelWidth', String(width));
+    };
+    const stop = () => { document.removeEventListener('pointermove', resize); document.removeEventListener('pointerup', stop); };
+    document.addEventListener('pointermove', resize); document.addEventListener('pointerup', stop);
+  };
   const resizeAgent = (event: React.PointerEvent<HTMLButtonElement>) => {
     event.preventDefault();
     const resize = (moveEvent: PointerEvent) => {
@@ -236,7 +268,7 @@ export function Workspace() {
   const versionNotice = (versions.status.pending > 0 || versions.status.message) && <div className="px-4 py-2 text-sm" role="status">{versions.status.message || `${versions.status.pending} version${versions.status.pending === 1 ? '' : 's'} pending synchronization.`} <button className="underline" type="button" onClick={() => versions.queue?.retry()}>Retry versions</button></div>;
   const workspaceContent = loading ? <p className="p-7" role="status">Loading team workspace…</p> : activeWorkstream && project ? <div className="flex h-full flex-col">
 
-    {versionNotice}<div className="min-h-0 flex-1">{openFile && repository && !repositoryError && openFile.documentId && isRepositoryReady(activeWorkstream) ? <EditorWorkspace collaboration={collaboration.api} versions={versions.queue} onRetryPresence={retryPresence} presence={presence} key={`${project.projectId}/${activeWorkstream.workstreamId}`} projectId={project.projectId} workstreamId={activeWorkstream.workstreamId} teamId={activeWorkstream.teamId} file={openFile} entries={treeSync.entries} treeReady={treeSync.manifestReady} onDirtyPathsChange={(paths) => { dirtyPaths.current = paths; }} theme={theme} fontSize={fontPreferences.editor} fontFamily={fontFamilyCss(EDITOR_FONT_FAMILIES, fontPreferences.editorFamily)} onDirtyStateChange={(dirty) => { pendingWorkspace.current = dirty; }} onSave={saveRepositoryFile} onEmpty={() => setOpenFile(null)} onAgent={() => setAgentOpen((o) => !o)} onActivate={async (path) => { try { await rememberOpenFile(project.projectId, activeWorkstream.workstreamId, path); } catch (error) { setRequestError({ title: 'Unable to remember open file', message: messageFor(error, 'The file is open, but could not be remembered for next time.') }); } }} /> : <><div className="editor-tab-bar"><div className="file-tabs" /><button type="button" className="file-history-trigger" aria-label="Shared Agent" title="Shared Agent" onClick={() => setAgentOpen((o) => !o)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="12" rx="2" /><path d="M9 20h6M12 16v4" /><circle cx="9" cy="10" r="1" /><circle cx="15" cy="10" r="1" /></svg></button><TeamPresenceIndicator key={presence?.teamId} presence={presence} onRetry={retryPresence} /></div><SharedWorkspaceSetup stream={activeWorkstream} repository={repository} desktop={isDesktop()} canInitialize={can('CREATE_WORKSTREAM')} busy={busy || repositoryLoading || remoteLoading} downloading={downloading} error={repositoryError || remoteError} remote={remoteRepository} canManageRepository={canManageProject} onConfigure={() => setDialog({ kind: 'repository-settings', project })} onDownload={can('JOIN_WORKSTREAM') ? () => void downloadProject(project, team!.teamId) : undefined} onConnect={() => void chooseRepository()} onInitialize={() => void setupSharedWorkspace()} onRetry={() => setRepositoryAttempt((attempt) => attempt + 1)} onExplore={() => setPanel('explorer')} /></>}</div>
+    {versionNotice}<div className="min-h-0 flex-1">{openFile && repository && !repositoryError && openFile.documentId && isRepositoryReady(activeWorkstream) ? <EditorWorkspace collaboration={collaboration.api} versions={versions.queue} onRetryPresence={retryPresence} presence={presence} key={`${project.projectId}/${activeWorkstream.workstreamId}`} projectId={project.projectId} workstreamId={activeWorkstream.workstreamId} teamId={activeWorkstream.teamId} file={openFile} entries={treeSync.entries} treeReady={treeSync.manifestReady} onDirtyPathsChange={(paths) => { dirtyPaths.current = paths; }} theme={theme} fontSize={fontPreferences.editor} fontFamily={fontFamilyCss(EDITOR_FONT_FAMILIES, fontPreferences.editorFamily)} onDirtyStateChange={(dirty) => { pendingWorkspace.current = dirty; }} onSave={saveRepositoryFile} onEmpty={() => setOpenFile(null)} onAgent={() => setAgentOpen((o) => !o)} onChat={() => setChatOpen((o) => !o)} onActivate={async (path) => { try { await rememberOpenFile(project.projectId, activeWorkstream.workstreamId, path); } catch (error) { setRequestError({ title: 'Unable to remember open file', message: messageFor(error, 'The file is open, but could not be remembered for next time.') }); } }} /> : <><div className="editor-tab-bar"><div className="file-tabs" /><button type="button" className="file-history-trigger" aria-label="Shared Agent" title="Shared Agent" onClick={() => setAgentOpen((o) => !o)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="12" rx="2" /><path d="M9 20h6M12 16v4" /><circle cx="9" cy="10" r="1" /><circle cx="15" cy="10" r="1" /></svg></button><button type="button" className="file-history-trigger" aria-label="Team Chat" title="Team Chat" onClick={() => setChatOpen((o) => !o)}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg></button><TeamPresenceIndicator key={presence?.teamId} presence={presence} onRetry={retryPresence} /></div><SharedWorkspaceSetup stream={activeWorkstream} repository={repository} desktop={isDesktop()} canInitialize={can('CREATE_WORKSTREAM')} busy={busy || repositoryLoading || remoteLoading} downloading={downloading} error={repositoryError || remoteError} remote={remoteRepository} canManageRepository={canManageProject} onConfigure={() => setDialog({ kind: 'repository-settings', project })} onDownload={can('JOIN_WORKSTREAM') ? () => void downloadProject(project, team!.teamId) : undefined} onConnect={() => void chooseRepository()} onInitialize={() => void setupSharedWorkspace()} onRetry={() => setRepositoryAttempt((attempt) => attempt + 1)} onExplore={() => setPanel('explorer')} /></>}</div>
 
   </div> : !project ? <section className="team-content grid min-h-[420px] place-items-center bg-[#f8f7f2] px-7 text-center">
     <div>
@@ -359,7 +391,7 @@ export function Workspace() {
 
     </aside>}
 
-    <section className={`editor-stage m-1 min-h-[calc(100dvh-.5rem)] rounded-2xl border border-[#d8d6ce] bg-[#f8f7f2] ${activeWorkstream ? 'overflow-hidden' : 'px-4 py-8 sm:px-8 lg:px-12 lg:py-10'}`} style={agentOpen ? { marginRight: agentWidth + 10 } : undefined}>
+    <section className={`editor-stage m-1 min-h-[calc(100dvh-.5rem)] rounded-2xl border border-[#d8d6ce] bg-[#f8f7f2] ${activeWorkstream ? 'overflow-hidden' : 'px-4 py-8 sm:px-8 lg:px-12 lg:py-10'}`} style={{ marginRight: (agentOpen ? agentWidth + 10 : 0) + (chatOpen && activeWorkstream ? chatWidth + 10 : 0) || undefined }}>
 
       <div className={activeWorkstream ? 'h-[calc(100dvh-.5rem)] w-full' : 'mx-auto w-full max-w-[1400px]'}>
         <div className={activeWorkstream ? 'h-full' : ''} id="team-workspace">{!activeWorkstream && versionNotice}{workspaceContent}</div>
@@ -374,6 +406,31 @@ export function Workspace() {
       <button className="absolute inset-y-0 left-0 w-1 cursor-col-resize z-10" type="button" aria-label="Resize agent panel" title="Drag to resize" onPointerDown={resizeAgent} onKeyDown={(e) => { if (e.key === 'ArrowLeft') setAgentWidth(Math.min(600, agentWidth + 20)); if (e.key === 'ArrowRight') setAgentWidth(Math.max(300, agentWidth - 20)); }} />
       <AgentPanel teamId={team.teamId} projectId={project.projectId} workstreamId={activeWorkstream.workstreamId} currentUserId={getCurrentUser()?.id ?? ''} canConfigure={capabilities?.teamId === team.teamId && ['ADMIN', 'TEAM_LEAD'].includes(capabilities.role)} cwd={repository?.path} onClose={() => setAgentOpen(false)} />
     </aside>}
+
+    {chatOpen && activeWorkstream && project && team && <aside className="chat-panel fixed bottom-1 top-1 z-10 overflow-hidden rounded-2xl border border-[#d8d6ce] bg-[#efede6]" style={{ width: chatWidth, right: agentOpen ? agentWidth + 10 : 4 }}>
+      <button className="absolute inset-y-0 left-0 w-1 cursor-col-resize z-10" type="button" aria-label="Resize chat panel" title="Drag to resize" onPointerDown={resizeChat} onKeyDown={(e) => { if (e.key === 'ArrowLeft') setChatWidth(Math.min(500, chatWidth + 20)); if (e.key === 'ArrowRight') setChatWidth(Math.max(280, chatWidth - 20)); }} />
+      <ChatPanel teamId={team.teamId} currentUserId={getCurrentUser()?.id ?? ''} members={members.map(m => ({ userId: m.userId, username: m.username }))} focusMessageId={chatFocusMessageId} onClose={() => setChatOpen(false)} />
+    </aside>}
+
+    {visibleUrgentNotices.length > 0 && <div className="fixed inset-0 z-[60] grid place-items-center bg-[#111]/45 p-5">
+      <section className="confirmation-dialog w-full max-w-[390px] rounded-2xl border border-orange-300 bg-[#f8f7f2] p-6 shadow-[0_24px_70px_rgba(0,0,0,.28)]" role="alertdialog" aria-modal="true" aria-labelledby="urgent-title" aria-describedby="urgent-body">
+        <div className="flex items-center gap-2">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#c2410c" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
+            <h2 className="m-0 text-lg font-bold tracking-[-.03em]" id="urgent-title">Urgent message{visibleUrgentNotices.length > 1 ? ` (${visibleUrgentNotices.length})` : ''}</h2>
+        </div>
+        <div className="mt-3 rounded-lg border border-orange-200 bg-[#fff8f0] px-4 py-3">
+          <div className="text-xs font-semibold text-[#1d211e]">{members.find(member => member.userId === visibleUrgentNotices[0].senderId)?.username ?? 'Teammate'}</div>
+          <p className="mb-0 mt-1.5 line-clamp-4 break-words text-sm leading-relaxed text-[#4d514b]" id="urgent-body">{visibleUrgentNotices[0].text}</p>
+        </div>
+        <div className="mt-5 flex justify-center">
+          <button className="neutral-button-filled" type="button" onClick={() => {
+            setChatFocusMessageId(visibleUrgentNotices[0].id);
+            setChatOpen(true);
+            setUrgentNotices(current => current.filter(message => message.id !== visibleUrgentNotices[0].id));
+          }}>Open in chat</button>
+        </div>
+      </section>
+    </div>}
 
     <WorkspaceDialogs dialog={dialog} setDialog={setDialog} busy={busy} setBusy={setBusy}
       notice={notice} setNotice={setNotice} fontPreferences={fontPreferences} setFontPreferences={setFontPreferences}

@@ -28,8 +28,8 @@ jobs:
           java-version: 25
           cache: maven
           cache-dependency-path: services/chat-service/pom.xml
-      - name: Build chat service
-        run: ./mvnw --batch-mode -DskipTests package
+      - name: Build and test chat service
+        run: ./mvnw --batch-mode verify
         working-directory: services/chat-service
       - name: Build chat service image
         run: docker build -t conflux-chat-service:ci services/chat-service
