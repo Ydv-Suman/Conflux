@@ -13,6 +13,7 @@ Authorization remains enforced by each downstream service.
 | `/collaboration/api/**` | Collaboration HTTP | Remove `/collaboration` |
 | `/collaboration/ws/**` | Collaboration WebSocket | Remove `/collaboration` |
 | `/agent/v1/**` | Agent HTTP/SSE | Remove `/agent` |
+| `/chat/api/**` | Chat (planned API; currently closed) | Remove `/chat` |
 | `/actuator/health` | Gateway | Local health only |
 
 The identity paths retain the refresh cookie's `/api/auth` scope. Unmatched

@@ -1,0 +1,27 @@
+server:
+  port: ${CHAT_PORT:8100}
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
+
+spring:
+  application:
+    name: chat-service
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    baseline-on-migrate: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
