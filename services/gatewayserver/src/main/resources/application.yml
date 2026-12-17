@@ -61,6 +61,12 @@ spring:
                 - Path=/agent/v1/**
               filters:
                 - StripPrefix=1
+            - id: chat-websocket
+              uri: ${CHAT_SERVICE_WS_URL:ws://localhost:8100}
+              predicates:
+                - Path=/chat/ws/**
+              filters:
+                - StripPrefix=1
             - id: chat
               uri: ${CHAT_SERVICE_URL:http://localhost:8100}
               predicates:

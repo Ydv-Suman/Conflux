@@ -6,9 +6,10 @@ import type { TeamPresenceState } from '../teams/presenceConnection';
 export const fileTabId = (path: string) => `file-tab-${encodeURIComponent(path)}`;
 export const filePanelId = (path: string) => `file-panel-${encodeURIComponent(path)}`;
 
-export function FileTabs({ files, activePath, onSelect, onClose, presence, onRetryPresence, onHistory, onAgent, busyPaths = [] }: {
+export function FileTabs({ files, activePath, onSelect, onClose, presence, onRetryPresence, onHistory, onAgent, onChat, busyPaths = [] }: {
   onHistory?: () => void;
   onAgent?: () => void;
+  onChat?: () => void;
   busyPaths?: string[];
   presence: TeamPresenceState | null; onRetryPresence: () => void;
   files: EditorFile[]; activePath: string | null; onSelect: (path: string) => void; onClose: (file: EditorFile) => void;
@@ -33,6 +34,7 @@ export function FileTabs({ files, activePath, onSelect, onClose, presence, onRet
     </div>)}
   </div>
     {onAgent && <button type="button" className="file-history-trigger" aria-label="Shared Agent" title="Shared Agent" onClick={onAgent}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="12" rx="2" /><path d="M9 20h6M12 16v4" /><circle cx="9" cy="10" r="1" /><circle cx="15" cy="10" r="1" /></svg></button>}
+    {onChat && <button type="button" className="file-history-trigger" aria-label="Team Chat" title="Team Chat" onClick={onChat}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg></button>}
     {onHistory && <button type="button" className="file-history-trigger" aria-label="File history" title="File history" onClick={onHistory}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.6 7M3 4v7h7M12 7v5l3 2" /></svg></button>}
     <TeamPresenceIndicator key={presence?.teamId} presence={presence} onRetry={onRetryPresence} />
   </div>;
